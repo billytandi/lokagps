@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LokaGPS</string>
+    <string name="notification_channel_name">Sesi Mock Location</string>
+    <string name="notification_channel_description">Notifikasi persisten saat LokaGPS menyuntikkan lokasi</string>
+</resources>
