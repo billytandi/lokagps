@@ -1,5 +1,7 @@
 package com.lokagps.app.core.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * UI-facing state of the Routes editor. Kept in core.model so the UI can be restored from a
  * favorite route or from a running session without depending on any screen implementation.
@@ -13,7 +15,7 @@ data class RouteDraft(
     val alternatives: List<RouteAlternative> = emptyList(),
     val selectedAlternativeId: String? = null,
     val tripMode: TripMode = TripMode.ONE_TRIP,
-    val roundCount: Int = 3,
+    val roundCount: Int = 1,
     val targetSpeedKmh: Double? = null,
     val enhanceRealism: Boolean = false,
     val holdAtEnd: Boolean = false,
