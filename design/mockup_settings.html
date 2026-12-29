@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>LokaGPS – Settings</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="screen">
+  <div class="settings-screen">
+    <div class="statusbar">
+      <span>09:41</span>
+      <div class="status-icons">
+        <svg width="38" height="32" viewBox="0 0 38 32" fill="none"><path d="M3 24h5v5H3zM11 19h5v10h-5zM19 13h5v16h-5zM27 6h5v23h-5z" fill="#111827"/></svg>
+        <svg width="40" height="32" viewBox="0 0 40 32" fill="none"><path d="M2 11c10-9 26-9 36 0M8 18c7-6 17-6 24 0M14 25c4-3 8-3 12 0" stroke="#111827" stroke-width="4" stroke-linecap="round"/><circle cx="20" cy="29" r="2.5" fill="#111827"/></svg>
+        <svg width="54" height="32" viewBox="0 0 54 32" fill="none"><rect x="2" y="4" width="44" height="24" rx="7" stroke="#111827" stroke-width="3"/><rect x="7" y="9" width="30" height="14" rx="3" fill="#111827"/><path d="M50 11v10c4-1 4-9 0-10z" fill="#111827"/></svg>
+      </div>
+    </div>
+
+    <div class="settings-header">
+      <div class="round-back">
+        <svg width="40" height="40" viewBox="0 0 40 40" fill="none"><path d="M24 7 11 20l13 13" stroke="#1F2937" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <div class="settings-title">Pengaturan</div>
+        <div class="settings-sub">Preferensi tersimpan di perangkat ini</div>
+      </div>
+    </div>
+
+    <div class="settings-scroll">
+      <!-- Perlindungan Optimal -->
+      <div class="s-card protect-card">
+        <div class="protect-icon">
+          <svg width="52" height="58" viewBox="0 0 52 58" fill="none"><path d="M26 3 6 11v16c0 13.2 8.4 22.8 20 28 11.6-5.2 20-14.8 20-28V11L26 3z" fill="#DCFCE7" stroke="#16A34A" stroke-width="3.4"/><path d="m17 28 6.4 6.4L35 22.6" stroke="#16A34A" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div style="flex:1">
+          <div class="protect-title">Perlindungan Optimal</div>
+          <div class="protect-sub">Mock app, notifikasi, baterai, alarm aktif</div>
+        </div>
+        <div class="protect-pill">Optimal</div>
+        <svg width="34" height="34" viewBox="0 0 34 34" fill="none"><path d="m12 6 11 11-11 11" stroke="#047857" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+
+      <!-- Realisme -->
+      <div class="s-card">
+        <div class="realism-head">
+          <div class="realism-title">Persentase Realisme</div>
+          <div class="realism-value">30%</div>
+        </div>
+        <div class="slider" style="margin-top:8px">
+          <div class="slider-track"></div>
+          <div class="slider-fill" style="width:60%"></div>
+          <div class="slider-thumb" style="left:60%"></div>
+        </div>
+        <div class="slider-labels"><span>1%</span><span>50%</span></div>
+        <div class="s-sub" style="margin-top:10px">Variasi kecepatan ±30% saat Enhance Realism aktif. Berlaku langsung di sesi berjalan.</div>
+      </div>
+
+      <div class="s-section-title">DEFAULT PERJALANAN</div>
+      <div class="s-card">
+        <div class="s-row">
+          <div class="s-label">Kecepatan default</div>
+          <div class="value-pill">40 km/jam</div>
+        </div>
+        <div class="s-row">
+          <div class="s-label">Mode trip default</div>
+          <div class="value-pill">One Trip
+            <svg width="26" height="26" viewBox="0 0 26 26" fill="none"><path d="m5 9 8 8 8-8" stroke="#475569" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+        <div class="s-row">
+          <div class="s-label">Times default</div>
+          <div class="value-pill" style="color:#9CA3AF">1</div>
+        </div>
+        <div class="s-row">
+          <div class="s-label">Profil default</div>
+          <div class="seg-small">
+            <div class="seg-opt active">Kendaraan</div>
+            <div class="seg-opt">Jalan kaki</div>
+          </div>
+        </div>
+        <div class="s-row">
+          <div style="flex:1">
+            <div class="s-label">Enhance Realism</div>
+            <div class="s-sub">Aktif otomatis untuk rute baru</div>
+          </div>
+          <div class="switch"><div class="knob"></div></div>
+        </div>
+        <div class="s-row">
+          <div style="flex:1">
+            <div class="s-label">Hold At End</div>
+            <div class="s-sub">Tahan posisi di akhir rute untuk rute baru</div>
+          </div>
+          <div class="switch"><div class="knob"></div></div>
+        </div>
+      </div>
+
+      <div class="s-section-title">SISTEM</div>
+      <div class="s-card">
+        <div class="s-row">
+          <div style="flex:1">
+            <div class="s-label">Lanjut otomatis setelah reboot</div>
+            <div class="s-sub">Watchdog menyalakan ulang sesi setelah HP restart</div>
+          </div>
+          <div class="switch" style="background:#2563EB"><div class="knob" style="transform:translateX(42px)"></div></div>
+        </div>
+        <div style="padding-top:20px">
+          <div class="reset-btn">
+            <svg width="34" height="34" viewBox="0 0 34 34" fill="none"><path d="M28 17a11 11 0 1 1-3.2-7.8M28 6v8h-8" stroke="#DC2626" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Reset ke default
+          </div>
+        </div>
+      </div>
+
+      <div class="s-sub" style="text-align:center; margin-top:6px">Pengaturan disimpan otomatis di perangkat</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
