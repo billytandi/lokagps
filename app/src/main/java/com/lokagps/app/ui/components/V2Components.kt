@@ -196,20 +196,22 @@ fun TopNormalCard(
         ) {
             Surface(
                 onClick = onSearch,
-                modifier = Modifier.weight(0.42f).height(52.dp),
+                modifier = Modifier.weight(0.50f).height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = "Cari Tempat",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -223,7 +225,7 @@ fun TopNormalCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -231,9 +233,9 @@ fun TopNormalCard(
                         Icons.Filled.MyLocation,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = "Geser peta untuk pilih lokasi",
                         style = MaterialTheme.typography.labelMedium,
@@ -609,6 +611,7 @@ fun BottomSheetShell(
     headerLeft: (@Composable () -> Unit)? = null,
     fullScreenFraction: Float = 0.62f,
     fullMaxHeight: Dp = 580.dp,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val configuration = LocalConfiguration.current
@@ -631,17 +634,14 @@ fun BottomSheetShell(
     val currentAnchor by rememberUpdatedState(anchor)
     val currentOnAnchorChange by rememberUpdatedState(onAnchorChange)
     var dragging by remember { mutableStateOf(false) }
-    var dragDelta by remember { mutableFloatStateOf(0f) }
-    val targetHeight = heightFor(anchor)
-    val animatedHeight = remember { Animatable(targetHeight, Dp.VectorConverter) }
+    var dragHeightPx by remember { mutableFloatStateOf(0f) }
+    val animatedHeight = remember { Animatable(heightFor(anchor), Dp.VectorConverter) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(targetHeight) {
-        if (!dragging) animatedHeight.animateTo(targetHeight)
+    LaunchedEffect(anchor, fullDp) {
+        if (!dragging) animatedHeight.animateTo(heightFor(anchor))
     }
 
-    val dragHeight = with(density) {
-        (heightFor(anchor).toPx() - dragDelta).coerceIn(closedPx, fullPx).toDp()
-    }
+    val dragHeight = with(density) { dragHeightPx.toDp() }
     val displayHeight = if (dragging) dragHeight else animatedHeight.value
 
     val scrollState = rememberScrollState()
@@ -650,7 +650,7 @@ fun BottomSheetShell(
     }
 
     val dragState = rememberDraggableState { delta ->
-        dragDelta = (dragDelta + delta).coerceIn(-fullPx, fullPx)
+        dragHeightPx = (dragHeightPx - delta).coerceIn(closedPx, fullPx)
     }
 
     Surface(
@@ -676,22 +676,21 @@ fun BottomSheetShell(
                         orientation = Orientation.Vertical,
                         onDragStarted = {
                             dragging = true
-                            dragDelta = 0f
+                            dragHeightPx = with(density) { animatedHeight.value.toPx() }
                         },
                         onDragStopped = { velocity ->
-                            val basePx = with(density) { heightFor(currentAnchor).toPx() }
-                            val currentPx = (basePx - dragDelta).coerceIn(closedPx, fullPx)
+                            val currentPx = dragHeightPx.coerceIn(closedPx, fullPx)
                             val projected = (currentPx - velocity * 0.12f).coerceIn(closedPx, fullPx)
                             val best = listOf(SheetHeight.CLOSED, SheetHeight.HALF, SheetHeight.FULL)
                                 .minByOrNull { abs(projected - with(density) { heightFor(it).toPx() }) }
                                 ?: currentAnchor
                             val releaseHeight = with(density) { currentPx.toDp() }
                             val destination = heightFor(best)
-                            dragging = false
-                            dragDelta = 0f
-                            if (best != currentAnchor) currentOnAnchorChange(best)
                             scope.launch {
+                                // Keep the sheet where the finger released it, then settle to the nearest anchor.
                                 animatedHeight.snapTo(releaseHeight)
+                                dragging = false
+                                if (best != currentAnchor) currentOnAnchorChange(best)
                                 animatedHeight.animateTo(destination)
                             }
                         },
@@ -733,8 +732,8 @@ fun BottomSheetShell(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (anchor == SheetHeight.CLOSED) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
-                            contentDescription = if (anchor == SheetHeight.CLOSED) "Buka panel" else "Tutup panel",
+                            imageVector = if (anchor == SheetHeight.FULL) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                            contentDescription = if (anchor == SheetHeight.FULL) "Tutup panel" else "Buka panel",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
@@ -748,9 +747,19 @@ fun BottomSheetShell(
                         .weight(1f)
                         .verticalScroll(scrollState)
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 16.dp),
+                        .padding(bottom = if (footer == null) 16.dp else 4.dp),
                     content = content,
                 )
+                if (footer != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 8.dp, bottom = 12.dp),
+                    ) {
+                        footer()
+                    }
+                }
             } else {
                 Spacer(Modifier.weight(1f))
             }
@@ -765,10 +774,6 @@ fun NormalSheetContent(
     place: Place?,
     connection: MockConnectionStatus,
     canStart: Boolean,
-    onSearch: () -> Unit,
-    onPick: () -> Unit,
-    onSave: () -> Unit,
-    onStart: () -> Unit,
 ) {
     if (place == null) {
         Surface(
@@ -849,15 +854,23 @@ fun NormalSheetContent(
             )
         }
     }
-    Spacer(Modifier.height(14.dp))
     if (!canStart && connection != MockConnectionStatus.CONNECTED) {
+        Spacer(Modifier.height(8.dp))
         Text(
             text = "Menghubungkan layanan mock… tombol mulai aktif setelah terhubung.",
             style = MaterialTheme.typography.bodySmall,
             color = Brand.AmberDark,
-            modifier = Modifier.padding(bottom = 8.dp),
         )
     }
+}
+
+@Composable
+fun NormalSheetActions(
+    place: Place?,
+    canStart: Boolean,
+    onSave: () -> Unit,
+    onStart: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -896,8 +909,6 @@ fun TripSettingsSheetContent(
     onSpeedChange: (Double) -> Unit,
     onEnhanceRealism: (Boolean) -> Unit,
     onHoldAtEnd: (Boolean) -> Unit,
-    onSave: () -> Unit,
-    onStart: () -> Unit,
 ) {
     val draft = state.draft
     val roundtrip = draft.tripMode == TripMode.ROUNDTRIP
@@ -1041,15 +1052,23 @@ fun TripSettingsSheetContent(
         onCheckedChange = onHoldAtEnd,
     )
 
-    Spacer(Modifier.height(14.dp))
     if (connection != MockConnectionStatus.CONNECTED) {
+        Spacer(Modifier.height(8.dp))
         Text(
             text = "Menghubungkan layanan mock… tombol mulai aktif setelah terhubung.",
             style = MaterialTheme.typography.bodySmall,
             color = Brand.AmberDark,
-            modifier = Modifier.padding(bottom = 8.dp),
         )
     }
+}
+
+@Composable
+fun TripSettingsSheetActions(
+    state: RouteUiState,
+    connection: MockConnectionStatus,
+    onSave: () -> Unit,
+    onStart: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

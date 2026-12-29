@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -371,6 +373,7 @@ private fun LocationCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RouteCard(
     route: SavedRoute,
@@ -488,10 +491,10 @@ private fun RouteCard(
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 InfoChip(
                     icon = if (route.travelProfile == TravelProfile.WALKING) Icons.AutoMirrored.Filled.DirectionsWalk else Icons.Filled.DirectionsCar,
@@ -537,7 +540,7 @@ private fun RouteCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (route.enhanceRealism) {
-                        InfoChip(icon = Icons.Filled.Flag, text = "Enhance Realism")
+                        InfoChip(icon = Icons.Filled.Flag, text = "Enhance ±${route.realismPercent.coerceIn(1, 50)}%")
                     }
                     if (route.holdAtEnd) {
                         InfoChip(icon = Icons.Filled.Flag, text = "Hold At End")

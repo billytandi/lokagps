@@ -362,7 +362,7 @@ private fun SettingsSectionTitle(text: String) {
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = -6.dp),
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
         letterSpacing = 0.6.sp,
     )
 }

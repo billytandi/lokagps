@@ -62,6 +62,7 @@ import com.lokagps.app.ui.components.BottomSheetShell
 import com.lokagps.app.ui.components.CenterMapLabel
 import com.lokagps.app.ui.components.CircleFab
 import com.lokagps.app.ui.components.CrosshairOverlay
+import com.lokagps.app.ui.components.NormalSheetActions
 import com.lokagps.app.ui.components.NormalSheetContent
 import com.lokagps.app.ui.components.PickConfirmationCard
 import com.lokagps.app.ui.components.PillBadge
@@ -69,6 +70,7 @@ import com.lokagps.app.ui.components.PlayFab
 import com.lokagps.app.ui.components.StatusBadge
 import com.lokagps.app.ui.components.TopNormalCard
 import com.lokagps.app.ui.components.TopRoutesCard
+import com.lokagps.app.ui.components.TripSettingsSheetActions
 import com.lokagps.app.ui.components.TripSettingsSheetContent
 import com.lokagps.app.ui.ipc.MockConnectionStatus
 import com.lokagps.app.ui.theme.Brand
@@ -170,7 +172,7 @@ fun MapScreen(
     } else 0
     val configuration = LocalConfiguration.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val routeFullSheet = minOf(configuration.screenHeightDp * 0.62f, 580f)
+    val routeFullSheet = minOf(configuration.screenHeightDp * 0.59f, 580f)
         .coerceAtLeast(170f).dp
     val sheetHeightDp = when (appSettings.sheetHeight) {
         SheetHeight.FULL -> routeFullSheet
@@ -416,18 +418,31 @@ fun MapScreen(
                     anchor = appSettings.sheetHeight,
                     onAnchorChange = vm::setSheetHeight,
                     title = if (mode == MapMode.NORMAL) "Lokasi Normal" else "Pengaturan Perjalanan",
-                    fullScreenFraction = if (mode == MapMode.NORMAL) 0.30f else 0.62f,
-                    fullMaxHeight = if (mode == MapMode.NORMAL) 320.dp else 580.dp,
+                    fullScreenFraction = if (mode == MapMode.NORMAL) 0.42f else 0.59f,
+                    fullMaxHeight = if (mode == MapMode.NORMAL) 380.dp else 580.dp,
+                    footer = {
+                        if (mode == MapMode.NORMAL) {
+                            NormalSheetActions(
+                                place = normalPoint,
+                                canStart = canStartNormal,
+                                onSave = vm::openSaveLocationDialog,
+                                onStart = vm::startNormalMocking,
+                            )
+                        } else {
+                            TripSettingsSheetActions(
+                                state = routeUi,
+                                connection = connection,
+                                onSave = vm::openSaveRouteDialog,
+                                onStart = vm::startRouteMocking,
+                            )
+                        }
+                    },
                 ) {
                     when (mode) {
                         MapMode.NORMAL -> NormalSheetContent(
                             place = normalPoint,
                             connection = connection,
                             canStart = canStartNormal,
-                            onSearch = vm::openSearchForNormal,
-                            onPick = { vm.startPick(PlaceTarget.NormalPoint) },
-                            onSave = vm::openSaveLocationDialog,
-                            onStart = vm::startNormalMocking,
                         )
                         MapMode.ROUTES -> TripSettingsSheetContent(
                             state = routeUi,
@@ -437,8 +452,6 @@ fun MapScreen(
                             onSpeedChange = vm::setTargetSpeed,
                             onEnhanceRealism = vm::setEnhanceRealism,
                             onHoldAtEnd = vm::setHoldAtEnd,
-                            onSave = vm::openSaveRouteDialog,
-                            onStart = vm::startRouteMocking,
                         )
                     }
                 }
@@ -504,7 +517,7 @@ private fun ActiveTopOverlay(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             ShieldFab(optimal = reliabilityOptimal, loaded = true, onClick = onOpenSettings)
             Surface(
