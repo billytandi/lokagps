@@ -2,6 +2,7 @@ package com.lokagps.app.core.storage
 
 import android.content.Context
 import com.lokagps.app.core.model.AppJson
+import com.lokagps.app.core.model.AppSettings
 import com.lokagps.app.core.model.ReliabilityPrefs
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -74,4 +75,19 @@ object ReliabilityPrefsStore {
 
     fun write(context: Context, prefs: ReliabilityPrefs): Boolean =
         store(context).write(prefs)
+}
+
+object AppSettingsStore {
+    private const val FILE_NAME = "app_settings.json"
+
+    fun file(context: Context): File = File(context.filesDir, FILE_NAME)
+
+    fun store(context: Context): JsonFileStore<AppSettings> =
+        JsonFileStore(file(context), AppSettings.serializer())
+
+    fun read(context: Context): AppSettings =
+        (store(context).read() ?: AppSettings()).normalized()
+
+    fun write(context: Context, settings: AppSettings): Boolean =
+        store(context).write(settings.normalized())
 }

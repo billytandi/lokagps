@@ -7,7 +7,7 @@ import com.lokagps.app.core.model.RouteDraft
 import com.lokagps.app.core.model.SimulationStatus
 import com.lokagps.app.core.model.TripMode
 
-enum class AppTab { MAP, FAVORITES }
+enum class AppTab { MAP, FAVORITES, SETTINGS }
 
 enum class MapMode { NORMAL, ROUTES }
 
@@ -66,6 +66,10 @@ data class PickState(
     val active: Boolean = false,
     val target: PlaceTarget? = null,
     val choosing: Boolean = false,
+    /** Current map-center coordinate under the crosshair. */
+    val center: com.lokagps.app.core.model.LatLng? = null,
+    /** Monotonic id so the map knows to recenter when picking starts. */
+    val requestId: Int = 0,
 )
 
 data class ReliabilityStatus(
@@ -129,10 +133,11 @@ data class DialogState(
     val guard: Boolean = false,
     val protectionVisible: Boolean = false,
     val addWaypointChoice: Boolean = false,
+    val favoriteWaypointPick: Boolean = false,
 ) {
     val anyVisible: Boolean
         get() = saveLocation != null || saveRoute != null || rename != null || delete != null ||
-            moveConfirm != null || guard || protectionVisible || addWaypointChoice
+            moveConfirm != null || guard || protectionVisible || addWaypointChoice || favoriteWaypointPick
 }
 
 /** True when the Active HUD should replace the builder for the given mock state. */

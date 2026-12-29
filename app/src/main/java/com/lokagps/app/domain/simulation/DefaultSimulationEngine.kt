@@ -53,6 +53,7 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
     private var actualSpeedKmh: Double = 0.0
     private var realismFactor: Double = 0.0
     private var enhanceRealism: Boolean = false
+    private var realismPercent: Int = 30
     private var holdAtEnd: Boolean = false
     private var fix: GeoFix? = null
     private var lastTickNanos: Long = 0L
@@ -68,6 +69,7 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
         actualSpeedKmh = 0.0
         realismFactor = 0.0
         enhanceRealism = config.enhanceRealism
+        realismPercent = config.realismPercent.coerceIn(1, 50)
         holdAtEnd = config.holdAtEnd
         lastTickNanos = nowNanos
         updatedAtMillis = System.currentTimeMillis()
@@ -177,6 +179,7 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
         distanceOnLeg = restoredDistance
         targetSpeedKmh = clampSpeed(checkpoint.targetSpeedKmh)
         enhanceRealism = checkpoint.enhanceRealism
+        realismPercent = checkpoint.realismPercent.coerceIn(1, 50)
         holdAtEnd = checkpoint.holdAtEnd
         lastTickNanos = nowNanos
         updatedAtMillis = System.currentTimeMillis()
@@ -279,6 +282,7 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
         actualSpeedKmh = 0.0
         realismFactor = 0.0
         enhanceRealism = false
+        realismPercent = 30
         holdAtEnd = false
         fix = null
         lastTickNanos = 0L
@@ -303,6 +307,17 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
         if (enhanceRealism == enabled) return state()
         enhanceRealism = enabled
         realismFactor = 0.0
+        actualSpeedKmh = computeActualForDisplay(built, targetSpeedKmh)
+        updatedAtMillis = System.currentTimeMillis()
+        return state()
+    }
+
+    override fun setRealismPercent(percent: Int, nowNanos: Long): EngineState {
+        val built = session ?: return state()
+        if (status != SimulationStatus.RUNNING && status != SimulationStatus.PAUSED) return state()
+        val clamped = percent.coerceIn(1, 50)
+        if (realismPercent == clamped) return state()
+        realismPercent = clamped
         actualSpeedKmh = computeActualForDisplay(built, targetSpeedKmh)
         updatedAtMillis = System.currentTimeMillis()
         return state()
@@ -349,6 +364,7 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
             tripMode = if (isNormal) TripMode.ONE_TRIP else built.tripMode,
             enhanceRealism = enhanceRealism,
             holdAtEnd = holdAtEnd,
+            realismPercent = realismPercent,
             message = null,
             updatedAtMillis = updatedAtMillis,
         )
@@ -375,17 +391,20 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
             realismFactor = realismFactor,
             enhanceRealism = enhanceRealism,
             holdAtEnd = holdAtEnd,
+            realismPercent = realismPercent,
             fix = fix,
             updatedAtMillis = updatedAtMillis,
         )
     }
+
+    private fun realismAmplitude(): Double = realismPercent.coerceIn(1, 50) / 100.0
 
     private fun computeActualForDisplay(built: BuiltSession, target: Double): Double {
         if (built.config.mode == SessionMode.NORMAL) return 0.0
         if (status != SimulationStatus.RUNNING) return 0.0
         if (target <= 0.0) return 0.0
         if (!enhanceRealism) return target
-        return (target * (1.0 + realismFactor * REALISM_AMPLITUDE)).coerceIn(0.0, MAX_SPEED_KMH)
+        return (target * (1.0 + realismFactor * realismAmplitude())).coerceIn(0.0, MAX_SPEED_KMH)
     }
 
     private fun updateSpeedForTick() {
@@ -399,7 +418,7 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
                 (random.nextDouble() * 2.0 - 1.0) * REALISM_DRIVE)
                 .coerceIn(-1.0, 1.0)
             realismFactor = next
-            actualSpeedKmh = (targetSpeedKmh * (1.0 + next * REALISM_AMPLITUDE))
+            actualSpeedKmh = (targetSpeedKmh * (1.0 + next * realismAmplitude()))
                 .coerceIn(0.0, MAX_SPEED_KMH)
         } else {
             realismFactor = 0.0
@@ -574,7 +593,6 @@ class DefaultSimulationEngine(private val random: Random = Random.Default) : Sim
     companion object {
         const val MAX_SPEED_KMH: Double = 150.0
         private const val MAX_TICK_SECONDS: Double = 3.0
-        private const val REALISM_AMPLITUDE: Double = 0.30
         private const val REALISM_PERSISTENCE: Double = 0.60
         private const val REALISM_DRIVE: Double = 0.85
         private const val DISTANCE_EPSILON: Double = 1e-9

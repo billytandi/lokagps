@@ -81,6 +81,10 @@ class EngineService : Service() {
             handler.post { mutate("setHoldAtEnd") { engine.setHoldAtEnd(enabled, System.nanoTime()) } }
         }
 
+        override fun updateRealismPercent(percent: Int) {
+            handler.post { mutate("updateRealismPercent") { engine.setRealismPercent(percent, System.nanoTime()) } }
+        }
+
         override fun getStateJson(): String = encodeState(currentState)
     }
 

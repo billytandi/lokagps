@@ -14,6 +14,7 @@ interface IMockController {
     void updateSpeed(double targetSpeedKmh);
     void setEnhanceRealism(boolean enabled);
     void setHoldAtEnd(boolean enabled);
+    void updateRealismPercent(int percent);
     String getStateJson();
     String getActiveConfigJson();
     void registerListener(IMockListener listener);

@@ -7,25 +7,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +38,7 @@ import com.lokagps.app.ui.screens.LokaGpsDialogs
 import com.lokagps.app.ui.screens.MapScreen
 import com.lokagps.app.ui.screens.ReliabilityOverlay
 import com.lokagps.app.ui.screens.SearchOverlay
+import com.lokagps.app.ui.screens.SettingsScreen
 import com.lokagps.app.ui.viewmodel.AppTab
 import com.lokagps.app.ui.viewmodel.LokaGpsViewModel
 import kotlinx.coroutines.delay
@@ -128,7 +119,7 @@ fun LokaGpsRoot(vm: LokaGpsViewModel) {
     // ---- Back handling chain ------------------------------------------------------------
     val anyDialog = dialogs.guard || dialogs.saveLocation != null || dialogs.saveRoute != null ||
         dialogs.rename != null || dialogs.delete != null || dialogs.moveConfirm != null ||
-        dialogs.addWaypointChoice
+        dialogs.addWaypointChoice || dialogs.favoriteWaypointPick
     val anyOverlay = searchUi.visible || dialogs.protectionVisible
 
     BackHandler(enabled = dialogs.protectionVisible) { vm.closeProtection() }
@@ -149,81 +140,51 @@ fun LokaGpsRoot(vm: LokaGpsViewModel) {
         enabled = !anyOverlay && !dialogs.guard && dialogs.saveLocation == null && dialogs.saveRoute == null &&
             dialogs.rename == null && dialogs.delete == null && dialogs.moveConfirm == null && dialogs.addWaypointChoice,
     ) { vm.dismissAddWaypointChoice() }
+    BackHandler(
+        enabled = !anyOverlay && !dialogs.guard && dialogs.saveLocation == null && dialogs.saveRoute == null &&
+            dialogs.rename == null && dialogs.delete == null && dialogs.moveConfirm == null &&
+            !dialogs.addWaypointChoice && dialogs.favoriteWaypointPick,
+    ) { vm.dismissFavoriteWaypointPick() }
     BackHandler(enabled = !anyOverlay && !anyDialog && pickState.active) { vm.cancelPick() }
+    BackHandler(enabled = !anyOverlay && !anyDialog && !pickState.active && tab == AppTab.SETTINGS) {
+        vm.selectTab(AppTab.MAP)
+    }
     BackHandler(enabled = !anyOverlay && !anyDialog && !pickState.active && tab == AppTab.FAVORITES) {
         vm.selectTab(AppTab.MAP)
     }
-
-    val hideChrome = searchUi.visible || dialogs.protectionVisible
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        Scaffold(
+        // Keep the map composed underneath full-screen tabs so MapLibre does not reload.
+        MapScreen(
+            vm = vm,
             modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (!hideChrome) {
-                    NavigationBar(
-                        tonalElevation = 3.dp,
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ) {
-                        NavigationBarItem(
-                            selected = tab == AppTab.MAP,
-                            onClick = { vm.selectTab(AppTab.MAP) },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Filled.Map,
-                                    contentDescription = "Peta",
-                                )
-                            },
-                            label = { Text("Peta", maxLines = 1) },
-                        )
-                        NavigationBarItem(
-                            selected = tab == AppTab.FAVORITES,
-                            onClick = { vm.selectTab(AppTab.FAVORITES) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (tab == AppTab.FAVORITES) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                    contentDescription = "My Favorites",
-                                )
-                            },
-                            label = { Text("My Favorites", maxLines = 1) },
-                        )
-                    }
-                }
-            },
-        ) { innerPadding ->
-            val bottomPadding = innerPadding.calculateBottomPadding()
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = bottomPadding),
-            ) {
-                when (tab) {
-                    AppTab.MAP -> MapScreen(
-                        vm = vm,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    AppTab.FAVORITES -> FavoritesScreen(
-                        locations = favoriteLocations,
-                        routes = favoriteRoutes,
-                        onStartLocation = vm::startFavoriteLocation,
-                        onShowLocation = vm::showFavoriteLocation,
-                        onRenameLocation = vm::requestRenameLocation,
-                        onDeleteLocation = vm::requestDeleteLocation,
-                        onStartRoute = vm::startFavoriteRoute,
-                        onEditRoute = vm::editFavoriteRoute,
-                        onRenameRoute = vm::requestRenameRoute,
-                        onDeleteRoute = vm::requestDeleteRoute,
-                        onOpenMap = { vm.selectTab(AppTab.MAP) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+        )
+
+        if (tab == AppTab.FAVORITES) {
+            FavoritesScreen(
+                locations = favoriteLocations,
+                routes = favoriteRoutes,
+                onStartLocation = vm::startFavoriteLocation,
+                onShowLocation = vm::showFavoriteLocation,
+                onRenameLocation = vm::requestRenameLocation,
+                onDeleteLocation = vm::requestDeleteLocation,
+                onStartRoute = vm::startFavoriteRoute,
+                onEditRoute = vm::editFavoriteRoute,
+                onRenameRoute = vm::requestRenameRoute,
+                onDeleteRoute = vm::requestDeleteRoute,
+                onBack = { vm.selectTab(AppTab.MAP) },
+                onOpenMap = { vm.selectTab(AppTab.MAP) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (tab == AppTab.SETTINGS) {
+            SettingsScreen(
+                vm = vm,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         if (searchUi.visible) {

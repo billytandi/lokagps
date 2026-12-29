@@ -1,6 +1,5 @@
 package com.lokagps.app.ui.screens
 
-import android.graphics.PointF
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -8,7 +7,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -41,7 +39,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -55,7 +52,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lokagps.app.core.model.LatLng as GeoLatLng
 import com.lokagps.app.ui.theme.Brand
-import com.lokagps.app.ui.viewmodel.PlaceTarget
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -93,8 +89,6 @@ data class MapMarker(
     val lng: Double,
     val kind: MarkerKind,
     val label: String = "",
-    val draggable: Boolean = false,
-    val target: PlaceTarget? = null,
 )
 
 data class MapPolyline(
@@ -133,8 +127,10 @@ fun MapCanvas(
     followFix: GeoLatLng?,
     followKey: String?,
     followEnabled: Boolean,
-    onMapClick: (Double, Double) -> Unit,
-    onMarkerDragEnd: (MapMarker, Double, Double) -> Unit,
+    focusCenter: GeoLatLng? = null,
+    focusCenterKey: Int = 0,
+    fitBottomPadding: Dp = 300.dp,
+    onCameraIdle: (Double, Double) -> Unit = { _, _ -> },
     onUserGesture: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -148,7 +144,7 @@ fun MapCanvas(
         MapView(context).apply { onCreate(null) }
     }
 
-    val currentOnMapClick by rememberUpdatedState(onMapClick)
+    val currentOnCameraIdle by rememberUpdatedState(onCameraIdle)
     val currentOnUserGesture by rememberUpdatedState(onUserGesture)
     val currentGeometry by rememberUpdatedState(geometry)
 
@@ -205,8 +201,7 @@ fun MapCanvas(
             if (holder.disposed) return@getMapAsync
             holder.map = map
             val ui = map.uiSettings
-            // MapLibre logo/attribution views are replaced by a small always-visible
-            // "© OpenStreetMap contributors" chip drawn by MapScreen above the bottom panel.
+            // Keep the map clean: MapLibre logo/attribution/compass overlays stay hidden.
             ui.setLogoEnabled(false)
             ui.setAttributionEnabled(false)
             ui.setCompassEnabled(false)
@@ -217,16 +212,17 @@ fun MapCanvas(
                 .target(initialTarget)
                 .zoom(DEFAULT_ZOOM)
                 .build()
+            runCatching { currentOnCameraIdle(MONAS.lat, MONAS.lng) }
 
-            map.addOnMapClickListener { latLng ->
-                currentOnMapClick(latLng.latitude, latLng.longitude)
-                true
-            }
             map.addOnCameraMoveListener {
                 holder.cameraTick++
             }
             map.addOnCameraIdleListener {
                 holder.cameraTick++
+                runCatching {
+                    val target = map.cameraPosition.target
+                    if (target != null) currentOnCameraIdle(target.latitude, target.longitude)
+                }
             }
             map.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
@@ -242,6 +238,7 @@ fun MapCanvas(
                 holder.styleLoaded = true
                 holder.cameraTick++
             }
+            currentOnCameraIdle(initialTarget.latitude, initialTarget.longitude)
             mapView.post { holder.cameraTick++ }
         }
 
@@ -266,7 +263,7 @@ fun MapCanvas(
     }
 
     // Fit the camera around a freshly calculated / selected route while editing.
-    LaunchedEffect(fitKey, holder.styleLoaded) {
+    LaunchedEffect(fitKey, fitBottomPadding, holder.styleLoaded) {
         val map = holder.map ?: return@LaunchedEffect
         if (!holder.styleLoaded || fitKey == null || fitPoints.size < 2) return@LaunchedEffect
         val boundsBuilder = LatLngBounds.Builder()
@@ -274,13 +271,24 @@ fun MapCanvas(
         val bounds = runCatching { boundsBuilder.build() }.getOrNull() ?: return@LaunchedEffect
         val left = with(density) { 56.dp.roundToPx() }
         val right = with(density) { 56.dp.roundToPx() }
-        val top = with(density) { 170.dp.roundToPx() }
-        val bottomDp = (configuration.screenHeightDp * 0.58f + 28f).coerceIn(240f, configuration.screenHeightDp - 180f)
-        val bottom = with(density) { bottomDp.dp.roundToPx() }
+        val top = with(density) { 190.dp.roundToPx() }
+        val maxBottom = with(density) { (configuration.screenHeightDp - 180).coerceAtLeast(80).dp.toPx() }
+        val bottom = with(density) { fitBottomPadding.roundToPx() }.coerceAtMost(maxBottom.toInt())
         val update = runCatching {
             CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom)
         }.getOrNull() ?: return@LaunchedEffect
         runCatching { map.easeCamera(update, 700) }
+    }
+
+    // Center the camera when a crosshair pick starts.
+    LaunchedEffect(focusCenterKey, holder.mapReady) {
+        val map = holder.map ?: return@LaunchedEffect
+        val center = focusCenter ?: return@LaunchedEffect
+        if (!holder.mapReady) return@LaunchedEffect
+        val zoom = (map.cameraPosition.zoom ?: DEFAULT_ZOOM).coerceAtLeast(15.5)
+        runCatching {
+            map.easeCamera(CameraUpdateFactory.newLatLngZoom(MlLatLng(center.lat, center.lng), zoom), 550)
+        }
     }
 
     // Follow the active fix every tick while "follow" mode is on.
@@ -306,7 +314,7 @@ fun MapCanvas(
             modifier = Modifier.fillMaxSize(),
         )
         if (holder.mapReady) {
-            MarkerOverlay(holder = holder, markers = markers, onMarkerDragEnd = onMarkerDragEnd)
+            MarkerOverlay(holder = holder, markers = markers)
         }
         if (!holder.styleLoaded) {
             MapLoadingBadge(modifier = Modifier.align(Alignment.Center))
@@ -340,7 +348,6 @@ private fun MapLoadingBadge(modifier: Modifier = Modifier) {
 private fun MarkerOverlay(
     holder: MapHolder,
     markers: List<MapMarker>,
-    onMarkerDragEnd: (MapMarker, Double, Double) -> Unit,
 ) {
     val map = holder.map ?: return
     val tick = holder.cameraTick
@@ -353,82 +360,18 @@ private fun MarkerOverlay(
             }
             if (point != null) {
                 key(marker.key) {
-                    MarkerNode(
-                        holder = holder,
-                        marker = marker,
-                        baseX = point.x,
-                        baseY = point.y,
-                        onMarkerDragEnd = onMarkerDragEnd,
-                    )
+                    val anchorY = if (marker.kind == MarkerKind.NORMAL_PIN) 1f else 0.5f
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            translationX = point.x - size.width / 2f
+                            translationY = point.y - size.height * anchorY
+                        },
+                    ) {
+                        MarkerVisual(marker)
+                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MarkerNode(
-    holder: MapHolder,
-    marker: MapMarker,
-    baseX: Float,
-    baseY: Float,
-    onMarkerDragEnd: (MapMarker, Double, Double) -> Unit,
-) {
-    var drag by remember(marker.key) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var dragging by remember(marker.key) { mutableStateOf(false) }
-    val currentOnDragEnd by rememberUpdatedState(onMarkerDragEnd)
-    val currentBaseX by rememberUpdatedState(baseX)
-    val currentBaseY by rememberUpdatedState(baseY)
-    val anchorY = if (marker.kind == MarkerKind.NORMAL_PIN) 1f else 0.5f
-
-    val dragModifier = if (marker.draggable) {
-        Modifier.pointerInput(marker.key, marker.target) {
-            detectDragGestures(
-                onDragStart = {
-                    drag = androidx.compose.ui.geometry.Offset.Zero
-                    dragging = true
-                },
-                onDrag = { change, dragAmount ->
-                    change.consume()
-                    drag += dragAmount
-                },
-                onDragEnd = {
-                    val dx = drag.x
-                    val dy = drag.y
-                    drag = androidx.compose.ui.geometry.Offset.Zero
-                    dragging = false
-                    val map = holder.map
-                    if (map != null) {
-                        val screen = PointF(currentBaseX + dx, currentBaseY + dy)
-                        val ll = runCatching { map.projection.fromScreenLocation(screen) }.getOrNull()
-                        if (ll != null) {
-                            currentOnDragEnd(marker, ll.latitude, ll.longitude)
-                        }
-                    }
-                },
-                onDragCancel = {
-                    drag = androidx.compose.ui.geometry.Offset.Zero
-                    dragging = false
-                },
-            )
-        }
-    } else {
-        Modifier
-    }
-
-    Box(
-        modifier = Modifier
-            .graphicsLayer {
-                translationX = baseX - size.width / 2f + drag.x
-                translationY = baseY - size.height * anchorY + drag.y
-                val scale = if (dragging) 1.16f else 1f
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, anchorY)
-            }
-            .then(dragModifier),
-    ) {
-        MarkerVisual(marker)
     }
 }
 

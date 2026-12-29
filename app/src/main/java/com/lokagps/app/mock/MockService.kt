@@ -71,6 +71,7 @@ class MockService : Service() {
     private var pendingSpeedKmh: Double? = null
     private var pendingEnhanceRealism: Boolean? = null
     private var pendingHoldAtEnd: Boolean? = null
+    private var pendingRealismPercent: Int? = null
 
     // ---- engine connection state ----
     private var engineService: IEngineService? = null
@@ -110,6 +111,10 @@ class MockService : Service() {
 
         override fun setHoldAtEnd(enabled: Boolean) {
             handler.post { handleSetHoldAtEnd(enabled) }
+        }
+
+        override fun updateRealismPercent(percent: Int) {
+            handler.post { handleSetRealismPercent(percent) }
         }
 
         override fun getStateJson(): String = publishedStateJson
@@ -364,6 +369,7 @@ class MockService : Service() {
             tripMode = config.tripMode,
             enhanceRealism = config.enhanceRealism,
             holdAtEnd = config.holdAtEnd,
+            realismPercent = config.realismPercent.coerceIn(1, 50),
             updatedAtMillis = now,
         )
 
@@ -384,6 +390,7 @@ class MockService : Service() {
         pendingSpeedKmh = null
         pendingEnhanceRealism = null
         pendingHoldAtEnd = null
+        pendingRealismPercent = null
         recoveringMessage = DEFAULT_LOST_MESSAGE
         tickCount = 0L
         sessionActive = true
@@ -503,6 +510,7 @@ class MockService : Service() {
         pendingSpeedKmh = null
         pendingEnhanceRealism = null
         pendingHoldAtEnd = null
+        pendingRealismPercent = null
         tickCount = 0L
 
         val recovering = MockState(
@@ -585,6 +593,7 @@ class MockService : Service() {
         pendingSpeedKmh = null
         pendingEnhanceRealism = null
         pendingHoldAtEnd = null
+        pendingRealismPercent = null
         lastNotificationKey = ""
         lastSnapshotActive = false
         writeInactiveSnapshot(errorState)
@@ -619,6 +628,7 @@ class MockService : Service() {
         pendingSpeedKmh = null
         pendingEnhanceRealism = null
         pendingHoldAtEnd = null
+        pendingRealismPercent = null
         lastNotificationKey = ""
         stopForegroundCompat()
         stopSelf()
@@ -744,6 +754,36 @@ class MockService : Service() {
         pendingHoldAtEnd = enabled
     }
 
+    private fun handleSetRealismPercent(percent: Int) {
+        if (!sessionActive) return
+        val clamped = percent.coerceIn(1, 50)
+        val cfg = activeConfig
+        if (cfg != null && cfg.realismPercent != clamped) {
+            val updated = cfg.copy(realismPercent = clamped)
+            activeConfig = updated
+            setActiveConfig(AppJson.encodeToString(SessionConfig.serializer(), updated))
+            publishState(
+                currentState.copy(
+                    session = updated,
+                    engine = currentState.engine.copy(realismPercent = clamped),
+                )
+            )
+        }
+        val svc = engineService
+        if (svc != null && engineAlive && currentState.status != SimulationStatus.RECOVERING) {
+            try {
+                svc.updateRealismPercent(clamped)
+                pendingRealismPercent = null
+                return
+            } catch (_: Throwable) {
+                pendingRealismPercent = clamped
+                handleEngineLost()
+                return
+            }
+        }
+        pendingRealismPercent = clamped
+    }
+
     /** Explicit Stop: releases mock providers, snapshot, alarm, wake lock, FGS and engine session. */
     private fun handleStop() {
         val wasActive = sessionActive
@@ -781,6 +821,7 @@ class MockService : Service() {
         pendingSpeedKmh = null
         pendingEnhanceRealism = null
         pendingHoldAtEnd = null
+        pendingRealismPercent = null
         tickCount = 0L
         lastNotificationKey = ""
         lastSnapshotActive = false
@@ -1127,6 +1168,10 @@ class MockService : Service() {
         )
         // Replay controls/overrides issued while the engine was unavailable.
         applyPendingControl(es.status)
+        val desiredRealism = activeConfig?.realismPercent?.coerceIn(1, 50)
+        if (desiredRealism != null && es.realismPercent != desiredRealism) {
+            pendingRealismPercent = desiredRealism
+        }
         applyPendingOverrides(es.status)
         // Inject the new fix immediately; the 1 Hz loop continues as fallback.
         es.fix?.let { fix -> injectFromEngine(fix) }
@@ -1223,6 +1268,12 @@ class MockService : Service() {
         pendingHoldAtEnd?.let { value ->
             pendingHoldAtEnd = null
             callEngine { it.setHoldAtEnd(value) }
+        }
+        pendingRealismPercent?.let { value ->
+            if (status == SimulationStatus.RUNNING || status == SimulationStatus.PAUSED) {
+                pendingRealismPercent = null
+                callEngine { it.updateRealismPercent(value) }
+            }
         }
     }
 

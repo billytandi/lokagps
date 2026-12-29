@@ -1,5 +1,7 @@
 package com.lokagps.app.core.model
 
+import com.lokagps.app.core.util.Geo
+import com.lokagps.app.core.util.PolylineCodec
 import kotlinx.serialization.Serializable
 
 /**
@@ -19,6 +21,8 @@ data class RouteDraft(
     val targetSpeedKmh: Double? = null,
     val enhanceRealism: Boolean = false,
     val holdAtEnd: Boolean = false,
+    val realismPercent: Int = 30,
+    val routingMode: RoutingMode = RoutingMode.ROAD,
 ) {
     val selectedAlternative: RouteAlternative?
         get() = alternatives.firstOrNull { it.id == selectedAlternativeId } ?: alternatives.firstOrNull()
@@ -30,6 +34,30 @@ data class RouteDraft(
         waypoints.forEach { stops.add(LatLng(it.lat, it.lng)) }
         destination?.let { stops.add(it.toLatLng()) }
         return stops
+    }
+
+    /**
+     * Builds the single straight-line polyline A -> W1..Wn -> B used by Kustom mode.
+     * Geometry uses precision 5, distance is the Haversine path length, and duration is derived
+     * from the effective target speed / travel profile. Returns null when fewer than 2 stops exist.
+     */
+    fun buildCustomAlternative(): RouteAlternative? {
+        val points = routeStops()
+        if (points.size < 2) return null
+        val encoded = PolylineCodec.encode(points, 5)
+        val decoded = PolylineCodec.decode(encoded, 5)
+        val distance = Geo.pathLengthMeters(decoded)
+        if (!distance.isFinite() || distance <= 0.0) return null
+        val speedKmh = targetSpeedKmh ?: defaultSpeedFor(travelProfile)
+        val duration = if (speedKmh > 0.0) distance / (speedKmh / 3.6) else 0.0
+        return RouteAlternative(
+            id = "custom",
+            distanceMeters = distance,
+            durationSeconds = duration,
+            encodedPolyline = encoded,
+            polylinePrecision = 5,
+            label = "Rute Kustom",
+        )
     }
 
     fun toSessionConfig(
@@ -51,6 +79,7 @@ data class RouteDraft(
             destinationAddress = d.address,
             waypoints = waypoints,
             travelProfile = travelProfile,
+            routingMode = routingMode,
             encodedOutboundPath = alt.encodedPolyline,
             polylinePrecision = alt.polylinePrecision,
             routeDistanceMeters = alt.distanceMeters,
@@ -60,6 +89,7 @@ data class RouteDraft(
             targetSpeedKmh = (targetSpeedKmh ?: defaultSpeedFor(travelProfile)).coerceIn(0.0, 150.0),
             enhanceRealism = enhanceRealism,
             holdAtEnd = holdAtEnd,
+            realismPercent = realismPercent.coerceIn(1, 50),
             accuracyMeters = accuracyMeters,
             createdAtMillis = createdAtMillis,
         )
@@ -104,6 +134,8 @@ data class RouteDraft(
                 targetSpeedKmh = config.targetSpeedKmh,
                 enhanceRealism = config.enhanceRealism,
                 holdAtEnd = config.holdAtEnd,
+                realismPercent = config.realismPercent,
+                routingMode = config.routingMode,
             )
         }
 
@@ -128,6 +160,8 @@ data class RouteDraft(
             targetSpeedKmh = route.targetSpeedKmh,
             enhanceRealism = route.enhanceRealism,
             holdAtEnd = route.holdAtEnd,
+            realismPercent = route.realismPercent,
+            routingMode = route.routingMode,
         )
     }
 }

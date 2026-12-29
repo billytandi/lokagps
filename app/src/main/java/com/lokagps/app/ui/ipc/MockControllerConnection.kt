@@ -290,6 +290,8 @@ class MockControllerConnection(context: Context) {
 
     fun setHoldAtEnd(enabled: Boolean) = fireAndForget("mengubah Hold At End") { it.setHoldAtEnd(enabled) }
 
+    fun updateRealismPercent(percent: Int) = fireAndForget("mengubah Persentase Realisme") { it.updateRealismPercent(percent) }
+
     private fun fireAndForget(action: String, block: (IMockController) -> Unit) {
         val ctrl = controller
         if (ctrl == null) {

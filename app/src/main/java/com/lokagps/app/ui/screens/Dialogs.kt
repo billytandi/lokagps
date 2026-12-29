@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,8 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GppMaybe
 import androidx.compose.material.icons.filled.LocationOn
@@ -48,7 +53,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokagps.app.core.model.SavedLocation
 import com.lokagps.app.ui.theme.Brand
 import com.lokagps.app.ui.util.Fmt
 import com.lokagps.app.ui.viewmodel.DialogState
@@ -66,9 +73,11 @@ import com.lokagps.app.ui.viewmodel.DeleteDialogState
 fun LokaGpsDialogs(vm: LokaGpsViewModel) {
     val dialogs by vm.dialogs.collectAsStateWithLifecycle()
     val reliability by vm.reliability.collectAsStateWithLifecycle()
+    val favoriteLocations by vm.favoriteLocations.collectAsStateWithLifecycle()
     LokaGpsDialogsContent(
         dialogs = dialogs,
         reliability = reliability,
+        favoriteLocations = favoriteLocations,
         onSaveLocationName = vm::updateSaveLocationName,
         onConfirmSaveLocation = vm::confirmSaveLocation,
         onDismissSaveLocation = vm::dismissSaveLocation,
@@ -85,7 +94,10 @@ fun LokaGpsDialogs(vm: LokaGpsViewModel) {
         onDismissMove = vm::dismissMoveConfirm,
         onChooseWaypointSearch = vm::chooseAddWaypointSearch,
         onChooseWaypointPick = vm::chooseAddWaypointPick,
+        onChooseWaypointFavorite = vm::chooseAddWaypointFavorite,
         onDismissWaypointChoice = vm::dismissAddWaypointChoice,
+        onChooseFavoriteLocation = vm::chooseFavoriteWaypoint,
+        onDismissFavoritePick = vm::dismissFavoriteWaypointPick,
         onGuardOpenProtection = vm::openProtectionFromGuard,
         onGuardForceStart = vm::forceStartPending,
         onGuardDismiss = vm::cancelPendingStart,
@@ -96,6 +108,7 @@ fun LokaGpsDialogs(vm: LokaGpsViewModel) {
 fun LokaGpsDialogsContent(
     dialogs: DialogState,
     reliability: ReliabilityStatus,
+    favoriteLocations: List<SavedLocation>,
     onSaveLocationName: (String) -> Unit,
     onConfirmSaveLocation: () -> Unit,
     onDismissSaveLocation: () -> Unit,
@@ -112,7 +125,10 @@ fun LokaGpsDialogsContent(
     onDismissMove: () -> Unit,
     onChooseWaypointSearch: () -> Unit,
     onChooseWaypointPick: () -> Unit,
+    onChooseWaypointFavorite: () -> Unit,
     onDismissWaypointChoice: () -> Unit,
+    onChooseFavoriteLocation: (SavedLocation) -> Unit,
+    onDismissFavoritePick: () -> Unit,
     onGuardOpenProtection: () -> Unit,
     onGuardForceStart: () -> Unit,
     onGuardDismiss: () -> Unit,
@@ -156,7 +172,13 @@ fun LokaGpsDialogsContent(
         dialogs.addWaypointChoice -> AddWaypointChoiceDialog(
             onSearch = onChooseWaypointSearch,
             onPick = onChooseWaypointPick,
+            onFavorite = onChooseWaypointFavorite,
             onDismiss = onDismissWaypointChoice,
+        )
+        dialogs.favoriteWaypointPick -> FavoriteWaypointPickDialog(
+            locations = favoriteLocations,
+            onSelect = onChooseFavoriteLocation,
+            onDismiss = onDismissFavoritePick,
         )
     }
 }
@@ -481,39 +503,222 @@ fun MoveConfirmDialog(
 fun AddWaypointChoiceDialog(
     onSearch: () -> Unit,
     onPick: () -> Unit,
+    onFavorite: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { DialogIcon(Icons.Filled.BookmarkAdd) },
-        title = { Text("Tambah Waypoint", style = MaterialTheme.typography.titleLarge) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 20.dp,
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "Pilih cara menambahkan waypoint baru di antara titik A dan B.",
+                    text = "Tambah Titik",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Pilih cara menambahkan waypoint ke rute",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                ChoiceRow(
+                Spacer(Modifier.height(10.dp))
+                WaypointChoiceRow(
                     icon = Icons.Filled.Search,
-                    title = "Cari lewat pencarian",
+                    title = "Cari Tempat",
                     subtitle = "Cari nama tempat atau alamat",
-                    accent = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.primary,
+                    background = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                     onClick = onSearch,
                 )
-                ChoiceRow(
+                WaypointChoiceRow(
                     icon = Icons.Filled.MyLocation,
                     title = "Pilih lewat peta",
-                    subtitle = "Ketuk langsung lokasi di peta",
-                    accent = Brand.Teal,
+                    subtitle = "Geser peta, lalu tekan Pilih",
+                    tint = Brand.AmberDark,
+                    background = Brand.Amber.copy(alpha = 0.16f),
                     onClick = onPick,
                 )
+                WaypointChoiceRow(
+                    icon = Icons.Filled.Favorite,
+                    title = "Ambil dari Favorit",
+                    subtitle = "Gunakan lokasi tersimpan di My Favorites",
+                    tint = Brand.Coral,
+                    background = Brand.Coral.copy(alpha = 0.12f),
+                    onClick = onFavorite,
+                )
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Batal",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun WaypointChoiceRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    tint: Color,
+    background: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(background),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun FavoriteWaypointPickDialog(
+    locations: List<SavedLocation>,
+    onSelect: (SavedLocation) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 20.dp,
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "Ambil dari Favorit",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Pilih lokasi tersimpan untuk dijadikan waypoint",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                if (locations.isEmpty()) {
+                    Text(
+                        text = "Belum ada lokasi favorit. Simpan lokasi dari mode Normal terlebih dahulu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 10.dp),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        locations.forEach { location ->
+                            Surface(
+                                onClick = { onSelect(location) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = location.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (location.address.isNotBlank()) {
+                                            Text(
+                                                text = location.address,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Batal",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

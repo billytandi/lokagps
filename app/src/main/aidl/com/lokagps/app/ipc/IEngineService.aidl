@@ -15,5 +15,6 @@ interface IEngineService {
     void updateSpeed(double targetSpeedKmh);
     void setEnhanceRealism(boolean enabled);
     void setHoldAtEnd(boolean enabled);
+    void updateRealismPercent(int percent);
     String getStateJson();
 }

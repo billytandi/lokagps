@@ -26,6 +26,8 @@ data class EngineCheckpoint(
     val realismFactor: Double = 0.0,
     val enhanceRealism: Boolean = false,
     val holdAtEnd: Boolean = false,
+    /** Speed variation percentage around the target (1..50). */
+    val realismPercent: Int = 30,
     val fix: GeoFix? = null,
     val updatedAtMillis: Long = 0L,
 )
@@ -62,6 +64,8 @@ interface SimulationEngine {
     fun updateTargetSpeed(speedKmh: Double, nowNanos: Long): EngineState
 
     fun setEnhanceRealism(enabled: Boolean, nowNanos: Long): EngineState
+
+    fun setRealismPercent(percent: Int, nowNanos: Long): EngineState
 
     /** If toggled OFF while HOLDING, the state transitions to COMPLETED (injector then stops). */
     fun setHoldAtEnd(enabled: Boolean, nowNanos: Long): EngineState

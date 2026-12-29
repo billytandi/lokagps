@@ -44,6 +44,12 @@ enum class SessionMode {
 }
 
 @Serializable
+enum class RoutingMode(val label: String) {
+    ROAD("Ikuti Jalan"),
+    CUSTOM("Kustom"),
+}
+
+@Serializable
 enum class RouteLeg {
     NONE,
     OUTBOUND,
@@ -113,6 +119,7 @@ data class SessionConfig(
     val destinationAddress: String? = null,
     val waypoints: List<RouteWaypoint> = emptyList(),
     val travelProfile: TravelProfile = TravelProfile.VEHICLE,
+    val routingMode: RoutingMode = RoutingMode.ROAD,
     /** Outbound path: A -> W1 -> ... -> B. Roundtrip return legs use the reversed coordinates. */
     val encodedOutboundPath: String = "",
     val polylinePrecision: Int = 5,
@@ -123,6 +130,7 @@ data class SessionConfig(
     val targetSpeedKmh: Double = 40.0,
     val enhanceRealism: Boolean = false,
     val holdAtEnd: Boolean = false,
+    val realismPercent: Int = 30,
     val accuracyMeters: Double = 5.0,
     val createdAtMillis: Long = 0L,
 )
@@ -152,6 +160,7 @@ data class EngineState(
     val tripMode: TripMode = TripMode.ONE_TRIP,
     val enhanceRealism: Boolean = false,
     val holdAtEnd: Boolean = false,
+    val realismPercent: Int = 30,
     val message: String? = null,
     val updatedAtMillis: Long = 0L,
 ) {
@@ -206,6 +215,8 @@ data class SavedRoute(
     val targetSpeedKmh: Double = 40.0,
     val enhanceRealism: Boolean = false,
     val holdAtEnd: Boolean = false,
+    val realismPercent: Int = 30,
+    val routingMode: RoutingMode = RoutingMode.ROAD,
     val createdAt: Long = 0L,
     val lastUsedAt: Long = 0L,
 )
@@ -217,6 +228,7 @@ data class PreparedRoute(
     val destination: RouteEndpoint,
     val waypoints: List<RouteWaypoint> = emptyList(),
     val travelProfile: TravelProfile = TravelProfile.VEHICLE,
+    val routingMode: RoutingMode = RoutingMode.ROAD,
     val alternatives: List<RouteAlternative> = emptyList(),
     val selectedAlternativeId: String? = null,
 ) {
@@ -228,3 +240,26 @@ data class PreparedRoute(
 data class ReliabilityPrefs(
     val autoResumeAfterReboot: Boolean = true,
 )
+
+@Serializable
+enum class SheetHeight { FULL, HALF, CLOSED }
+
+/** User preferences from the v2 Settings screen. Defaults apply to new trips. */
+@Serializable
+data class AppSettings(
+    val realismPercent: Int = 30,
+    val defaultSpeedKmh: Double = 40.0,
+    val defaultTripMode: TripMode = TripMode.ONE_TRIP,
+    val defaultRoundCount: Int = 1,
+    val defaultProfile: TravelProfile = TravelProfile.VEHICLE,
+    val defaultEnhanceRealism: Boolean = false,
+    val defaultHoldAtEnd: Boolean = false,
+    val autoResumeAfterReboot: Boolean = true,
+    val sheetHeight: SheetHeight = SheetHeight.FULL,
+) {
+    fun normalized(): AppSettings = copy(
+        realismPercent = realismPercent.coerceIn(1, 50),
+        defaultSpeedKmh = defaultSpeedKmh.coerceIn(0.0, 150.0),
+        defaultRoundCount = defaultRoundCount.coerceIn(1, 99),
+    )
+}

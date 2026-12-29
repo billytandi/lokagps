@@ -3,8 +3,14 @@
 Aplikasi Android native untuk **mock location** yang bisa berjalan terus (screen off / background / setelah UI crash) dengan dua mode:
 
 - **Normal** — kunci GPS di satu titik lokasi, bisa dipindah saat sesi aktif.
-- **Routes** — rute A → B ala Google Maps: cari tempat, pilih alternatif rute, waypoint, mode Jalan/Kendaraan, `One Trip` / `Roundtrip` dengan jumlah `Times`, speed slider 0–150 km/jam, `Enhance Realism`, dan `Hold At End`.
-- **My Favorites** — simpan titik (`Location`) dan rute (`Route`) secara lokal.
+- **Routes** — rute A → B dengan waypoint dan dua mode perutean:
+  - **Ikuti Jalan** — rute jalan raya via Valhalla (alternatif rute bernomor untuk kendaraan).
+  - **Kustom** — polyline garis lurus A → W1 → … → B dengan jarak Haversine dan estimasi durasi sesuai profil/kecepatan.
+  - Mode **Jalan/Kendaraan**, `One Trip` / `Roundtrip` dengan jumlah `Times`, speed slider 0–150 km/jam, `Enhance Realism` dengan persentase realisme 1–50%, dan `Hold At End`.
+- **Pemilihan lokasi pakai crosshair** — geser peta hingga crosshair di lokasi yang diinginkan, lalu konfirmasi; alamat diambil dari Photon dengan fallback koordinat/nama.
+- **My Favorites** — simpan titik (`Location`) dan rute (`Route`) secara lokal; rute menyimpan mode perutean, persentase realisme, dan pengaturan perjalanan.
+- **Pengaturan** — layar penuh berisi status Perlindungan, persentase realisme (live ke sesi berjalan), default perjalanan untuk rute baru, auto-resume setelah reboot, dan reset ke default.
+- **Bottom sheet draggable** — panel pengaturan/ HUD dapat digeser dan di-snap ke posisi penuh, setengah, atau tertutup; tinggi terakhir tersimpan.
 
 Stack: Kotlin, Jetpack Compose + Material 3, MapLibre (OpenFreeMap/OSM), Valhalla routing, Photon geocoding, Room, kotlinx.serialization.
 
@@ -22,12 +28,19 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 1. Aktifkan **Developer options** di HP.
 2. Buka **Developer options → Select mock location app → LokaGPS**.
-3. Buka aplikasi → chip perisai (**Perlindungan**) → lengkapi:
+3. Buka aplikasi → chip perisai di peta → kartu **Perlindungan** → lengkapi:
    - Izin lokasi
    - Izin notifikasi
    - Optimasi baterai dimatikan
    - Alarm & pengingat diizinkan
 4. Sangat disarankan menjaga **Hold At End = ON** bila sesi ditinggal tanpa pengawasan. Dengan OFF, mock memang dilepas saat rute selesai.
+
+## Pengaturan & data
+
+- Semua preferensi (persentase realisme, default kecepatan/trip/times/profil, `Enhance Realism`, `Hold At End`, tinggi bottom sheet) disimpan di `app_settings.json`; status **Lanjut otomatis setelah reboot** disinkronkan dengan `ReliabilityPrefsStore`.
+- Default perjalanan hanya diterapkan ke draft rute baru, bukan menimpa rute favorit yang sudah tersimpan.
+- Database favorit Room memakai versi 2 dengan migrasi otomatis kolom `routingMode` dan `realismPercent` untuk rute lama (default `ROAD` dan `30`).
+- Perubahan persentase realisme dikirim live ke engine saat sesi aktif dan ikut tersimpan di checkpoint/restore.
 
 ## Arsitektur anti-putus
 
@@ -49,7 +62,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 - Peta: `https://tiles.openfreemap.org/styles/liberty`
 - Geocoding: `https://photon.komoot.io`
-- Routing: `https://valhalla1.openstreetmap.de` (Valhalla, costing `auto` / `pedestrian`, alternatif hingga 2 rute)
+- Routing: `https://valhalla1.openstreetmap.de` (Valhalla, costing `auto` / `pedestrian`, alternatif hingga 2 rute; mode Kustom tidak memanggil layanan routing)
 
 Endpoint publik dipakai untuk prototipe dan bisa dibatasi/berubah. Untuk produksi, ganti URL/penyedia di repository (`ValhallaRoutingRepository`, `PhotonGeocodingRepository`, style URL di UI) atau self-host.
 

@@ -2,6 +2,7 @@ package com.lokagps.app.data.local
 
 import com.lokagps.app.core.model.AppJson
 import com.lokagps.app.core.model.RouteEndpoint
+import com.lokagps.app.core.model.RoutingMode
 import com.lokagps.app.core.model.RouteWaypoint
 import com.lokagps.app.core.model.SavedLocation
 import com.lokagps.app.core.model.SavedRoute
@@ -45,6 +46,8 @@ fun FavoriteRouteEntity.toModel(): SavedRoute = SavedRoute(
     targetSpeedKmh = targetSpeedKmh,
     enhanceRealism = enhanceRealism,
     holdAtEnd = holdAtEnd,
+    realismPercent = realismPercent.coerceIn(1, 50),
+    routingMode = parseEnum(routingMode, RoutingMode.ROAD),
     createdAt = createdAt,
     lastUsedAt = lastUsedAt,
 )
@@ -65,6 +68,8 @@ fun SavedRoute.toEntity(): FavoriteRouteEntity = FavoriteRouteEntity(
     targetSpeedKmh = targetSpeedKmh,
     enhanceRealism = enhanceRealism,
     holdAtEnd = holdAtEnd,
+    realismPercent = realismPercent.coerceIn(1, 50),
+    routingMode = routingMode.name,
     createdAt = createdAt,
     lastUsedAt = lastUsedAt,
 )

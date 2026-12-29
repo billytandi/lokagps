@@ -31,6 +31,8 @@ data class FavoriteRouteEntity(
     val targetSpeedKmh: Double,
     val enhanceRealism: Boolean,
     val holdAtEnd: Boolean,
+    val realismPercent: Int = 30,
+    val routingMode: String = "ROAD",
     val createdAt: Long,
     val lastUsedAt: Long,
 )

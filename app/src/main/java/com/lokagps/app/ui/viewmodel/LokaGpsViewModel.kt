@@ -13,9 +13,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokagps.app.core.model.AppJson
+import com.lokagps.app.core.model.AppSettings
+import com.lokagps.app.core.model.RoutingMode
+import com.lokagps.app.core.model.SheetHeight
 import com.lokagps.app.core.model.LatLng
-import com.lokagps.app.core.model.MockState
 import com.lokagps.app.core.model.Place
+import com.lokagps.app.core.model.MockState
 import com.lokagps.app.core.model.PlaceSuggestion
 import com.lokagps.app.core.model.ReliabilityPrefs
 import com.lokagps.app.core.model.RouteDraft
@@ -28,9 +31,11 @@ import com.lokagps.app.core.model.SessionMode
 import com.lokagps.app.core.model.SimulationStatus
 import com.lokagps.app.core.model.TravelProfile
 import com.lokagps.app.core.model.TripMode
+import com.lokagps.app.core.storage.AppSettingsStore
 import com.lokagps.app.core.storage.ReliabilityPrefsStore
 import com.lokagps.app.ui.AppContainer
 import com.lokagps.app.ui.ipc.MockConnectionStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -67,6 +72,9 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
 
     private val _mapMode = MutableStateFlow(MapMode.NORMAL)
     val mapMode: StateFlow<MapMode> = _mapMode.asStateFlow()
+
+    private val _appSettings = MutableStateFlow(AppSettings())
+    val appSettings: StateFlow<AppSettings> = _appSettings.asStateFlow()
 
     private val _normalPoint = MutableStateFlow<Place?>(null)
     val normalPoint: StateFlow<Place?> = _normalPoint.asStateFlow()
@@ -119,6 +127,8 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
     private var pickJob: Job? = null
     private var recalcJob: Job? = null
     private var recalcSeq = 0
+    private var pickSeq = 0
+    private var lastCameraCenter: LatLng? = null
     private var lastSyncedSessionId: String? = null
     private var pendingStart: PendingStart? = null
 
@@ -130,6 +140,17 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
     )
 
     init {
+        val app = getApplication<Application>()
+        val storedSettings = AppSettingsStore.read(app)
+        val reliabilityPrefs = ReliabilityPrefsStore.read(app)
+        val syncedSettings = storedSettings.copy(
+            autoResumeAfterReboot = reliabilityPrefs.autoResumeAfterReboot,
+        ).normalized()
+        _appSettings.value = syncedSettings
+        if (syncedSettings != storedSettings || !AppSettingsStore.store(app).exists()) {
+            AppSettingsStore.write(app, syncedSettings)
+        }
+        applyDefaultsToFreshDraft()
         refreshReliability()
         connection.bind()
 
@@ -176,6 +197,107 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
                 recalcRoutes()
             }
         }
+    }
+
+    // ---- App settings --------------------------------------------------------------
+
+    private fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val next = transform(_appSettings.value).normalized()
+        if (next == _appSettings.value) return
+        _appSettings.value = next
+        AppSettingsStore.write(getApplication(), next)
+        applyDefaultsToFreshDraft()
+    }
+
+    private fun applyDefaultsToFreshDraft() {
+        val settings = _appSettings.value
+        _routeUi.update { s ->
+            val d = s.draft
+            val untouched = d.origin == null && d.destination == null && d.waypoints.isEmpty() &&
+                d.alternatives.isEmpty() && d.selectedAlternativeId == null && s.loadedFavoriteId == null
+            if (!untouched) {
+                s
+            } else {
+                s.copy(
+                    draft = d.copy(
+                        travelProfile = settings.defaultProfile,
+                        targetSpeedKmh = settings.defaultSpeedKmh,
+                        tripMode = settings.defaultTripMode,
+                        roundCount = settings.defaultRoundCount,
+                        enhanceRealism = settings.defaultEnhanceRealism,
+                        holdAtEnd = settings.defaultHoldAtEnd,
+                        realismPercent = settings.realismPercent,
+                    ),
+                    roundCountText = settings.defaultRoundCount.toString(),
+                )
+            }
+        }
+    }
+
+    fun updateRealismPercent(percent: Int) {
+        val clamped = percent.coerceIn(1, 50)
+        if (_appSettings.value.realismPercent == clamped) return
+        updateSettings { it.copy(realismPercent = clamped) }
+        _routeUi.update { s ->
+            if (s.loadedFavoriteId == null) s.copy(draft = s.draft.copy(realismPercent = clamped)) else s
+        }
+        if (isSessionHudVisible(connection.state.value) || connection.state.value.session != null) {
+            connection.updateRealismPercent(clamped)
+        }
+    }
+
+    fun setDefaultSpeed(kmh: Double) = updateSettings {
+        it.copy(defaultSpeedKmh = kmh.coerceIn(0.0, 150.0))
+    }
+
+    fun setDefaultTripMode(mode: TripMode) = updateSettings { it.copy(defaultTripMode = mode) }
+
+    fun setDefaultRoundCount(count: Int) = updateSettings {
+        it.copy(defaultRoundCount = count.coerceIn(1, 99))
+    }
+
+    fun setDefaultProfile(profile: TravelProfile) = updateSettings { it.copy(defaultProfile = profile) }
+
+    fun setDefaultEnhanceRealism(enabled: Boolean) = updateSettings {
+        it.copy(defaultEnhanceRealism = enabled)
+    }
+
+    fun setDefaultHoldAtEnd(enabled: Boolean) = updateSettings { it.copy(defaultHoldAtEnd = enabled) }
+
+    fun setSheetHeight(height: SheetHeight) = updateSettings { it.copy(sheetHeight = height) }
+
+    fun resetAppSettings() {
+        val fresh = AppSettings()
+        _appSettings.value = fresh
+        val app = getApplication<Application>()
+        AppSettingsStore.write(app, fresh)
+        ReliabilityPrefsStore.write(app, ReliabilityPrefs(autoResumeAfterReboot = true))
+        refreshReliability()
+        _routeUi.update { s ->
+            val d = s.draft
+            val untouched = d.origin == null && d.destination == null && d.waypoints.isEmpty() &&
+                d.alternatives.isEmpty() && s.loadedFavoriteId == null
+            if (!untouched) {
+                s
+            } else {
+                s.copy(
+                    draft = d.copy(
+                        travelProfile = fresh.defaultProfile,
+                        targetSpeedKmh = fresh.defaultSpeedKmh,
+                        tripMode = fresh.defaultTripMode,
+                        roundCount = fresh.defaultRoundCount,
+                        enhanceRealism = fresh.defaultEnhanceRealism,
+                        holdAtEnd = fresh.defaultHoldAtEnd,
+                        realismPercent = fresh.realismPercent,
+                    ),
+                    roundCountText = fresh.defaultRoundCount.toString(),
+                )
+            }
+        }
+        if (connection.state.value.session != null) {
+            connection.updateRealismPercent(fresh.realismPercent)
+        }
+        emitSnackbar("Pengaturan dikembalikan ke default")
     }
 
     // ---- Normal mode ---------------------------------------------------------------
@@ -381,8 +503,23 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
         searchJob?.cancel()
         _searchUi.value = SearchUiState()
         pickJob?.cancel()
-        _dialogs.update { it.copy(addWaypointChoice = false) }
-        _pickState.value = PickState(active = true, target = target, choosing = false)
+        _dialogs.update { it.copy(addWaypointChoice = false, favoriteWaypointPick = false) }
+        val initialCenter = when (target) {
+            PlaceTarget.NormalPoint -> _normalPoint.value?.let { LatLng(it.lat, it.lng) }
+            PlaceTarget.Origin -> _routeUi.value.draft.origin?.let { LatLng(it.lat, it.lng) }
+            PlaceTarget.Destination -> _routeUi.value.draft.destination?.let { LatLng(it.lat, it.lng) }
+            is PlaceTarget.MoveWaypoint -> _routeUi.value.draft.waypoints
+                .firstOrNull { it.id == target.id }?.let { LatLng(it.lat, it.lng) }
+            PlaceTarget.AddWaypoint, PlaceTarget.MoveNormalActive -> null
+        } ?: lastCameraCenter
+        pickSeq += 1
+        _pickState.value = PickState(
+            active = true,
+            target = target,
+            choosing = false,
+            center = initialCenter,
+            requestId = pickSeq,
+        )
         _tab.value = AppTab.MAP
     }
 
@@ -396,26 +533,40 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun onMapTap(lat: Double, lng: Double) {
+    /** Called by MapCanvas whenever the camera settles; keeps crosshair state in sync. */
+    fun onMapCameraIdle(lat: Double, lng: Double) {
+        val center = LatLng(lat, lng)
+        lastCameraCenter = center
+        val ps = _pickState.value
+        if (ps.active && !ps.choosing) {
+            _pickState.value = ps.copy(center = center)
+        }
+    }
+
+    /** Confirms the crosshair center as the chosen point for the active pick target. */
+    fun confirmPick() {
         val ps = _pickState.value
         if (!ps.active || ps.choosing) return
         val target = ps.target ?: return
-        _pickState.value = ps.copy(choosing = true)
+        val center = ps.center ?: lastCameraCenter ?: return
+        _pickState.value = ps.copy(choosing = true, center = center)
         pickJob = viewModelScope.launch {
             val fallback = fallbackNameFor(target)
-            val place = runCatching { geocodingRepo.reverse(lat, lng) }.getOrNull()?.getOrNull()?.let { p ->
+            val reverseResult = try {
+                geocodingRepo.reverse(center.lat, center.lng).getOrNull()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
+            val place = reverseResult?.let { p ->
                 Place(
                     name = p.name.takeIf { it.isNotBlank() } ?: fallback,
                     address = p.address,
-                    lat = lat,
-                    lng = lng,
+                    lat = center.lat,
+                    lng = center.lng,
                 )
-            } ?: Place(
-                name = fallback,
-                address = "",
-                lat = lat,
-                lng = lng,
-            )
+            } ?: Place(name = fallback, address = "", lat = center.lat, lng = center.lng)
             pickJob = null
             _pickState.value = PickState()
             assignPlace(target, place)
@@ -435,7 +586,10 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
 
     private fun assignPlace(target: PlaceTarget, place: Place) {
         when (target) {
-            PlaceTarget.NormalPoint -> _normalPoint.value = place
+            PlaceTarget.NormalPoint -> {
+                _normalPoint.value = place
+                _mapFocusTick.value += 1
+            }
             PlaceTarget.Origin -> {
                 _routeUi.update { s ->
                     s.copy(draft = s.draft.copy(origin = place.toEndpoint()))
@@ -537,6 +691,27 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
         startPick(PlaceTarget.AddWaypoint)
     }
 
+    fun chooseAddWaypointFavorite() {
+        _dialogs.update { it.copy(addWaypointChoice = false, favoriteWaypointPick = true) }
+    }
+
+    fun dismissFavoriteWaypointPick() {
+        _dialogs.update { it.copy(favoriteWaypointPick = false) }
+    }
+
+    fun chooseFavoriteWaypoint(location: SavedLocation) {
+        _dialogs.update { it.copy(favoriteWaypointPick = false) }
+        assignPlace(
+            PlaceTarget.AddWaypoint,
+            Place(
+                name = location.name,
+                address = location.address,
+                lat = location.lat,
+                lng = location.lng,
+            ),
+        )
+    }
+
     fun removeWaypoint(id: String) {
         _routeUi.update { s ->
             s.copy(draft = s.draft.copy(waypoints = s.draft.waypoints.filterNot { it.id == id }))
@@ -569,10 +744,31 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectProfile(profile: TravelProfile) {
-        if (_routeUi.value.draft.travelProfile == profile) return
-        // When targetSpeedKmh is null the effective speed follows the profile default automatically.
-        _routeUi.update { it.copy(draft = it.draft.copy(travelProfile = profile)) }
+        val d = _routeUi.value.draft
+        if (d.travelProfile == profile) return
+        val oldDefault = RouteDraft.defaultSpeedFor(d.travelProfile)
+        val newDefault = if (profile == TravelProfile.VEHICLE) {
+            _appSettings.value.defaultSpeedKmh
+        } else {
+            RouteDraft.defaultSpeedFor(profile)
+        }
+        val speed = d.targetSpeedKmh
+        val nextSpeed = if (speed == null || speed == oldDefault || speed == _appSettings.value.defaultSpeedKmh) {
+            newDefault
+        } else {
+            speed
+        }
+        _routeUi.update { it.copy(draft = it.draft.copy(travelProfile = profile, targetSpeedKmh = nextSpeed)) }
         recalcRoutes()
+    }
+
+    fun selectRoutingMode(mode: RoutingMode) {
+        if (isSessionHudVisible(connection.state.value)) return
+        if (_routeUi.value.draft.routingMode == mode) return
+        _routeUi.update { s ->
+            s.copy(draft = s.draft.copy(routingMode = mode))
+        }
+        recalcRoutes(immediate = true)
     }
 
     fun selectAlternative(id: String) {
@@ -610,6 +806,9 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
     fun setTargetSpeed(kmh: Double) {
         val value = kmh.coerceIn(0.0, 150.0).roundToInt().toDouble()
         _routeUi.update { it.copy(draft = it.draft.copy(targetSpeedKmh = value)) }
+        if (_routeUi.value.draft.routingMode == RoutingMode.CUSTOM) {
+            recalcRoutes(immediate = true)
+        }
     }
 
     fun setEnhanceRealism(enabled: Boolean) {
@@ -648,12 +847,31 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
                 error = null,
             )
         }
+        if (snapshot.routingMode == RoutingMode.CUSTOM) {
+            val alternative = snapshot.buildCustomAlternative()
+            _routeUi.update { s ->
+                s.copy(
+                    draft = s.draft.copy(
+                        alternatives = listOfNotNull(alternative),
+                        selectedAlternativeId = alternative?.id,
+                    ),
+                    isLoading = false,
+                    error = if (alternative == null) "Rute Kustom membutuhkan minimal 2 titik yang berbeda." else null,
+                )
+            }
+            return
+        }
         recalcJob = viewModelScope.launch {
             if (!immediate) delay(ROUTE_DEBOUNCE_MS)
             val result = routingRepo.getRoutes(origin, snapshot.waypoints, destination, snapshot.travelProfile)
             if (seq != recalcSeq) return@launch
             result.fold(
-                onSuccess = { alternatives ->
+                onSuccess = { rawAlternatives ->
+                    val alternatives = if (snapshot.waypoints.isNotEmpty()) {
+                        rawAlternatives.take(1)
+                    } else {
+                        rawAlternatives
+                    }
                     _routeUi.update { s ->
                         s.copy(
                             draft = s.draft.copy(
@@ -677,102 +895,6 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
                     }
                 },
             )
-        }
-    }
-
-    /** Called when a route stop marker is dragged on the map (before session start only). */
-    fun moveStop(target: PlaceTarget, lat: Double, lng: Double) {
-        if (isSessionHudVisible(connection.state.value)) return
-        val fallback = fallbackNameFor(target)
-        when (target) {
-            PlaceTarget.Origin -> {
-                _routeUi.update { s ->
-                    val prev = s.draft.origin
-                    s.copy(
-                        draft = s.draft.copy(
-                            origin = RouteEndpoint(
-                                name = prev?.name ?: fallback,
-                                address = prev?.address.orEmpty(),
-                                lat = lat,
-                                lng = lng,
-                            ),
-                        ),
-                    )
-                }
-                recalcRoutes()
-                reverseIntoStop(target, lat, lng, fallback)
-            }
-            PlaceTarget.Destination -> {
-                _routeUi.update { s ->
-                    val prev = s.draft.destination
-                    s.copy(
-                        draft = s.draft.copy(
-                            destination = RouteEndpoint(
-                                name = prev?.name ?: fallback,
-                                address = prev?.address.orEmpty(),
-                                lat = lat,
-                                lng = lng,
-                            ),
-                        ),
-                    )
-                }
-                recalcRoutes()
-                reverseIntoStop(target, lat, lng, fallback)
-            }
-            is PlaceTarget.MoveWaypoint -> {
-                var changed = false
-                _routeUi.update { s ->
-                    val updated = s.draft.waypoints.map { wp ->
-                        if (wp.id == target.id) {
-                            changed = true
-                            wp.copy(lat = lat, lng = lng)
-                        } else {
-                            wp
-                        }
-                    }
-                    s.copy(draft = s.draft.copy(waypoints = updated))
-                }
-                if (changed) {
-                    recalcRoutes()
-                    reverseIntoStop(target, lat, lng, fallback)
-                }
-            }
-            else -> Unit
-        }
-    }
-
-    /** Reverse-geocodes a dragged stop to refresh its name/address. Falls back to a generic name. */
-    private fun reverseIntoStop(target: PlaceTarget, lat: Double, lng: Double, fallback: String) {
-        viewModelScope.launch {
-            val place = runCatching { geocodingRepo.reverse(lat, lng) }.getOrNull()?.getOrNull()
-            val name = place?.name?.takeIf { it.isNotBlank() } ?: fallback
-            val address = place?.address.orEmpty()
-            _routeUi.update { s ->
-                if (isSessionHudVisible(connection.state.value)) return@update s
-                when (target) {
-                    PlaceTarget.Origin -> {
-                        val o = s.draft.origin
-                        if (o != null && o.lat == lat && o.lng == lng) {
-                            s.copy(draft = s.draft.copy(origin = o.copy(name = name, address = address)))
-                        } else s
-                    }
-                    PlaceTarget.Destination -> {
-                        val d = s.draft.destination
-                        if (d != null && d.lat == lat && d.lng == lng) {
-                            s.copy(draft = s.draft.copy(destination = d.copy(name = name, address = address)))
-                        } else s
-                    }
-                    is PlaceTarget.MoveWaypoint -> {
-                        val updated = s.draft.waypoints.map { wp ->
-                            if (wp.id == target.id && wp.lat == lat && wp.lng == lng) {
-                                wp.copy(name = name, address = address)
-                            } else wp
-                        }
-                        s.copy(draft = s.draft.copy(waypoints = updated))
-                    }
-                    else -> s
-                }
-            }
         }
     }
 
@@ -838,6 +960,8 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
                 targetSpeedKmh = s.effectiveSpeed,
                 enhanceRealism = s.draft.enhanceRealism,
                 holdAtEnd = s.draft.holdAtEnd,
+                realismPercent = s.draft.realismPercent.coerceIn(1, 50),
+                routingMode = s.draft.routingMode,
                 createdAt = existing?.createdAt ?: now,
                 lastUsedAt = now,
             )
@@ -1121,6 +1245,8 @@ class LokaGpsViewModel(application: Application) : AndroidViewModel(application)
         val app = getApplication<Application>()
         val prefs = ReliabilityPrefsStore.read(app).copy(autoResumeAfterReboot = enabled)
         ReliabilityPrefsStore.write(app, prefs)
+        _appSettings.value = _appSettings.value.copy(autoResumeAfterReboot = enabled)
+        AppSettingsStore.write(app, _appSettings.value)
         refreshReliability()
     }
 

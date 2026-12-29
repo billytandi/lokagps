@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
@@ -72,6 +74,7 @@ fun FavoritesScreen(
     onEditRoute: (SavedRoute) -> Unit,
     onRenameRoute: (SavedRoute) -> Unit,
     onDeleteRoute: (SavedRoute) -> Unit,
+    onBack: () -> Unit,
     onOpenMap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -80,7 +83,8 @@ fun FavoritesScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         Row(
             modifier = Modifier
@@ -88,8 +92,25 @@ fun FavoritesScreen(
                 .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BrandLogoBox(34.dp)
-            Spacer(Modifier.width(10.dp))
+            Surface(
+                onClick = onBack,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 3.dp,
+            ) {
+                Box(
+                    modifier = Modifier.size(38.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Kembali ke peta",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "My Favorites",
@@ -475,6 +496,10 @@ private fun RouteCard(
                 InfoChip(
                     icon = if (route.travelProfile == TravelProfile.WALKING) Icons.AutoMirrored.Filled.DirectionsWalk else Icons.Filled.DirectionsCar,
                     text = route.travelProfile.label,
+                )
+                InfoChip(
+                    icon = Icons.AutoMirrored.Filled.AltRoute,
+                    text = route.routingMode.label,
                 )
                 InfoChip(
                     icon = Icons.Filled.Straighten,

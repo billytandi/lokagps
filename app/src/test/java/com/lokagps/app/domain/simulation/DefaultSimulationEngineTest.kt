@@ -1135,7 +1135,67 @@ class DefaultSimulationEngineTest {
         assertEquals(state.fix, checkpoint.fix)
         assertEquals(state.enhanceRealism, checkpoint.enhanceRealism)
         assertEquals(state.holdAtEnd, checkpoint.holdAtEnd)
+        assertEquals(state.realismPercent, checkpoint.realismPercent)
         assertEquals(state.updatedAtMillis, checkpoint.updatedAtMillis)
+    }
+
+    @Test
+    fun realismPercentClampsAppliesLiveAndSurvivesCheckpoint() {
+        val startConfig = routeConfig(targetSpeedKmh = 36.0, enhanceRealism = true)
+            .copy(realismPercent = 50)
+        val engine = DefaultSimulationEngine(Random(1))
+        val initial = engine.startNew(startConfig, 0L)
+        assertEquals(50, initial.realismPercent)
+        assertEquals(50, engine.checkpoint()!!.realismPercent)
+
+        var now = 0L
+        var ticked = initial
+        var guard = 0
+        while (abs(engine.checkpoint()!!.realismFactor) < 1e-6 && guard++ < 50) {
+            now += 1_000_000_000L
+            ticked = engine.tick(now)
+        }
+        val beforeFactor = engine.checkpoint()!!.realismFactor
+        val beforeDistance = ticked.completedDistanceMeters
+
+        val changed = engine.setRealismPercent(25, now + 1_000_000_000L)
+        assertEquals(25, changed.realismPercent)
+        assertEquals(25, engine.checkpoint()!!.realismPercent)
+        assertEquals(beforeDistance, changed.completedDistanceMeters, 0.0)
+        assertEquals(beforeFactor, engine.checkpoint()!!.realismFactor, 0.0)
+        assertEquals(
+            36.0 * (1.0 + beforeFactor * 0.25),
+            changed.actualSpeedKmh,
+            1e-9,
+        )
+
+        assertEquals(1, engine.setRealismPercent(0, now + 2_000_000_000L).realismPercent)
+        assertEquals(50, engine.setRealismPercent(99, now + 3_000_000_000L).realismPercent)
+        val checkpoint = engine.checkpoint()!!
+        assertEquals(50, checkpoint.realismPercent)
+
+        val restoredEngine = DefaultSimulationEngine(Random(2))
+        val restored = restoredEngine.restore(checkpoint, now + 4_000_000_000L)
+        assertEquals(50, restored.realismPercent)
+        assertEquals(50, restoredEngine.checkpoint()!!.realismPercent)
+
+        val paused = restoredEngine.pause(now + 5_000_000_000L)
+        assertEquals(SimulationStatus.PAUSED, paused.status)
+        val pausedChanged = restoredEngine.setRealismPercent(10, now + 6_000_000_000L)
+        assertEquals(SimulationStatus.PAUSED, pausedChanged.status)
+        assertEquals(10, pausedChanged.realismPercent)
+        assertEquals(0.0, pausedChanged.actualSpeedKmh, 0.0)
+
+        val clampedStart = DefaultSimulationEngine(Random(1)).startNew(
+            routeConfig().copy(realismPercent = 0),
+            0L,
+        )
+        assertEquals(1, clampedStart.realismPercent)
+        val clampedRestore = DefaultSimulationEngine(Random(1)).restore(
+            checkpoint.copy(realismPercent = 99),
+            0L,
+        )
+        assertEquals(50, clampedRestore.realismPercent)
     }
 
     @Test
@@ -1156,6 +1216,7 @@ class DefaultSimulationEngineTest {
         assertEquals(completed, engine.resume(now + 2_000_000_000L))
         assertEquals(completed, engine.updateTargetSpeed(100.0, now + 3_000_000_000L))
         assertEquals(completed, engine.setEnhanceRealism(true, now + 4_000_000_000L))
+        assertEquals(completed, engine.setRealismPercent(45, now + 4_500_000_000L))
         assertEquals(completed, engine.tick(now + 5_000_000_000L))
 
         val holdDisabled = engine.setHoldAtEnd(false, now + 6_000_000_000L)

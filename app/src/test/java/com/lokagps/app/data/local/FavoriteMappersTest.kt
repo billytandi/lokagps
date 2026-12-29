@@ -3,6 +3,7 @@ package com.lokagps.app.data.local
 import com.lokagps.app.core.model.AppJson
 import com.lokagps.app.core.model.RouteEndpoint
 import com.lokagps.app.core.model.RouteWaypoint
+import com.lokagps.app.core.model.RoutingMode
 import com.lokagps.app.core.model.SavedLocation
 import com.lokagps.app.core.model.SavedRoute
 import com.lokagps.app.core.model.TravelProfile
@@ -133,6 +134,58 @@ class FavoriteMappersTest {
         assertEquals(emptyList<RouteWaypoint>(), model.waypoints)
         assertEquals(TravelProfile.VEHICLE, model.travelProfile)
         assertEquals(TripMode.ONE_TRIP, model.tripMode)
+    }
+
+    @Test
+    fun routeEntityRoundTripPreservesRoutingModeAndRealismPercent() {
+        val model = SavedRoute(
+            id = 21L,
+            name = "Kustom",
+            origin = RouteEndpoint(name = "A", lat = -6.2, lng = 106.8),
+            destination = RouteEndpoint(name = "B", lat = -6.21, lng = 106.82),
+            encodedPolyline = "abc",
+            distanceMeters = 1000.0,
+            durationSeconds = 100.0,
+            realismPercent = 45,
+            routingMode = RoutingMode.CUSTOM,
+        )
+        val entity = model.toEntity()
+        assertEquals("CUSTOM", entity.routingMode)
+        assertEquals(45, entity.realismPercent)
+        val restored = entity.toModel()
+        assertEquals(model, restored)
+        assertEquals(RoutingMode.CUSTOM, restored.routingMode)
+        assertEquals(45, restored.realismPercent)
+    }
+
+    @Test
+    fun invalidRoutingModeAndOutOfRangeRealismFallBackSafely() {
+        val base = FavoriteRouteEntity(
+            id = 22L,
+            name = "Legacy",
+            originJson = "{}",
+            destinationJson = "{}",
+            waypointsJson = "[]",
+            travelProfile = "VEHICLE",
+            encodedPolyline = "abc",
+            polylinePrecision = 5,
+            distanceMeters = 1.0,
+            durationSeconds = 1.0,
+            tripMode = "ONE_TRIP",
+            roundCount = 1,
+            targetSpeedKmh = 40.0,
+            enhanceRealism = false,
+            holdAtEnd = false,
+            createdAt = 1L,
+            lastUsedAt = 2L,
+        )
+        val invalid = base.copy(routingMode = "UNKNOWN", realismPercent = 999).toModel()
+        assertEquals(RoutingMode.ROAD, invalid.routingMode)
+        assertEquals(50, invalid.realismPercent)
+
+        val low = base.copy(routingMode = "CUSTOM", realismPercent = -5).toModel()
+        assertEquals(RoutingMode.CUSTOM, low.routingMode)
+        assertEquals(1, low.realismPercent)
     }
 
     @Test

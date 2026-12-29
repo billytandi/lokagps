@@ -4,39 +4,34 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
-import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GppMaybe
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,16 +51,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokagps.app.core.model.LatLng
 import com.lokagps.app.core.model.MockState
 import com.lokagps.app.core.model.RouteDraft
+import com.lokagps.app.core.model.RoutingMode
+import com.lokagps.app.core.model.SessionConfig
 import com.lokagps.app.core.model.SessionMode
+import com.lokagps.app.core.model.SheetHeight
 import com.lokagps.app.core.util.PolylineCodec
-import com.lokagps.app.ui.components.ActiveHudContent
-import com.lokagps.app.ui.components.BrandChip
-import com.lokagps.app.ui.components.NormalBuilderContent
-import com.lokagps.app.ui.components.OutlinedActionButton
-import com.lokagps.app.ui.components.ProtectionChip
-import com.lokagps.app.ui.components.RouteBuilderContent
+import com.lokagps.app.ui.components.ActiveFloatingControls
+import com.lokagps.app.ui.components.ActiveHudV2Content
+import com.lokagps.app.ui.components.BottomSheetShell
+import com.lokagps.app.ui.components.CenterMapLabel
+import com.lokagps.app.ui.components.CircleFab
+import com.lokagps.app.ui.components.CrosshairOverlay
+import com.lokagps.app.ui.components.NormalSheetContent
+import com.lokagps.app.ui.components.PickConfirmationCard
+import com.lokagps.app.ui.components.PillBadge
+import com.lokagps.app.ui.components.PlayFab
+import com.lokagps.app.ui.components.StatusBadge
+import com.lokagps.app.ui.components.TopNormalCard
+import com.lokagps.app.ui.components.TopRoutesCard
+import com.lokagps.app.ui.components.TripSettingsSheetContent
 import com.lokagps.app.ui.ipc.MockConnectionStatus
 import com.lokagps.app.ui.theme.Brand
+import com.lokagps.app.ui.util.Fmt
 import com.lokagps.app.ui.viewmodel.LokaGpsViewModel
 import com.lokagps.app.ui.viewmodel.MapMode
 import com.lokagps.app.ui.viewmodel.PickState
@@ -84,6 +92,7 @@ fun MapScreen(
     val routeUi by vm.routeUi.collectAsStateWithLifecycle()
     val pickState by vm.pickState.collectAsStateWithLifecycle()
     val reliability by vm.reliability.collectAsStateWithLifecycle()
+    val appSettings by vm.appSettings.collectAsStateWithLifecycle()
 
     val session = mockState.session
     val hudVisible = isSessionHudVisible(mockState)
@@ -91,6 +100,7 @@ fun MapScreen(
 
     // Reset follow mode for every new session; user drag temporarily disables it.
     var follow by remember(sessionId) { mutableStateOf(true) }
+    var topExpanded by remember(sessionId) { mutableStateOf(false) }
 
     val markers = buildMarkers(
         hudVisible = hudVisible,
@@ -98,7 +108,6 @@ fun MapScreen(
         mode = mode,
         normalPoint = normalPoint,
         draft = routeUi.draft,
-        pickState = pickState,
     )
 
     val draft = routeUi.draft
@@ -141,19 +150,8 @@ fun MapScreen(
         "${selectedAlternative.id}:${selectedAlternative.polylinePrecision}:${selectedAlternative.encodedPolyline.hashCode()}"
     } else null
     val routeFitPoints = remember(geometry.selected) { geometry.selected?.points.orEmpty() }
-    // "Lihat" on a saved location: fit the camera around that Normal point (small padding box).
-    val focusNormal = !hudVisible && mode == MapMode.NORMAL && normalPoint != null && mapFocusTick > 0
-    val fitKey = routeFitKey ?: if (focusNormal) "normal:$mapFocusTick" else null
-    val fitPoints = if (routeFitKey != null) {
-        routeFitPoints
-    } else if (focusNormal && normalPoint != null) {
-        remember(mapFocusTick, normalPoint) {
-            val p = normalPoint!!
-            listOf(LatLng(p.lat, p.lng), LatLng(p.lat + 0.004, p.lng + 0.004))
-        }
-    } else {
-        emptyList()
-    }
+    val fitKey = routeFitKey
+    val fitPoints = if (routeFitKey != null) routeFitPoints else emptyList()
 
     val followFix: LatLng? = if (hudVisible) {
         mockState.engine.fix?.let { LatLng(it.lat, it.lng) }
@@ -161,10 +159,28 @@ fun MapScreen(
             ?: session?.origin
     } else null
 
+    val normalFocusCenter = if (!hudVisible && mode == MapMode.NORMAL && normalPoint != null) {
+        LatLng(normalPoint!!.lat, normalPoint!!.lng)
+    } else null
+    val focusCenter = if (pickState.active) pickState.center else normalFocusCenter
+    val focusCenterKey = if (pickState.active) {
+        pickState.requestId
+    } else if (normalFocusCenter != null) {
+        -mapFocusTick
+    } else 0
     val configuration = LocalConfiguration.current
-    val panelMaxHeight = (configuration.screenHeightDp * 0.58f).dp
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val routeFullSheet = minOf(configuration.screenHeightDp * 0.62f, 580f)
+        .coerceAtLeast(170f).dp
+    val sheetHeightDp = when (appSettings.sheetHeight) {
+        SheetHeight.FULL -> routeFullSheet
+        SheetHeight.HALF -> routeFullSheet * 0.72f
+        SheetHeight.CLOSED -> 82.dp + navBottom
+    }
+    // Keep fitted routes clear of both the sheet and the floating play button (64dp + 10dp).
+    val fitBottomPadding = sheetHeightDp + 74.dp
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         MapCanvas(
             modifier = Modifier.fillMaxSize(),
             markers = markers,
@@ -174,42 +190,139 @@ fun MapScreen(
             followFix = followFix,
             followKey = sessionId,
             followEnabled = hudVisible && follow,
-            onMapClick = { lat, lng -> vm.onMapTap(lat, lng) },
-            onMarkerDragEnd = { marker, lat, lng ->
-                marker.target?.let { target -> vm.moveStop(target, lat, lng) }
-            },
+            focusCenter = focusCenter,
+            focusCenterKey = focusCenterKey,
+            onCameraIdle = { lat, lng -> vm.onMapCameraIdle(lat, lng) },
+            fitBottomPadding = fitBottomPadding,
             onUserGesture = { if (hudVisible) follow = false },
         )
 
+        // ---- Center crosshair / selected place label ---------------------------------
+        if (pickState.active) {
+            CrosshairOverlay(modifier = Modifier.align(Alignment.Center))
+            CenterMapLabel(
+                text = pickCenterLabel(pickState),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 96.dp),
+            )
+        } else if (!hudVisible && mode == MapMode.NORMAL && normalPoint != null) {
+            CrosshairOverlay(modifier = Modifier.align(Alignment.Center))
+            CenterMapLabel(
+                text = normalPoint?.name ?: "Lokasi",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 96.dp),
+            )
+        }
+
         // ---- Top overlay --------------------------------------------------------------
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp)
-                .padding(top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                BrandChip()
-                ProtectionChip(
-                    status = reliability,
-                    connection = connection,
-                    onClick = vm::openProtection,
+        if (!pickState.active) {
+            if (hudVisible && session != null) {
+                ActiveTopOverlay(
+                    state = mockState,
+                    reliabilityOptimal = reliability.criticalOk,
+                    expanded = topExpanded,
+                    onToggleExpanded = { topExpanded = !topExpanded },
+                    onOpenSettings = { vm.selectTab(com.lokagps.app.ui.viewmodel.AppTab.SETTINGS) },
+                    modifier = Modifier.align(Alignment.TopStart),
                 )
-            }
-            AttributionChip()
-            if (pickState.active && pickState.target != null) {
-                PickBanner(
-                    target = pickState.target!!,
-                    choosing = pickState.choosing,
-                    onCancel = vm::cancelPick,
-                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 8.dp),
+                ) {
+                    when (mode) {
+                        MapMode.NORMAL -> TopNormalCard(
+                            onSearch = vm::openSearchForNormal,
+                            onPick = { vm.startPick(PlaceTarget.NormalPoint) },
+                        )
+                        MapMode.ROUTES -> TopRoutesCard(
+                            state = routeUi,
+                            onSelectProfile = vm::selectProfile,
+                            onSelectRoutingMode = vm::selectRoutingMode,
+                            onSwapStops = vm::swapStops,
+                            onAddWaypoint = vm::openAddWaypointChoice,
+                            onOpenSearchOrigin = vm::openSearchForOrigin,
+                            onPickOrigin = vm::pickForOrigin,
+                            onClearOrigin = vm::clearOrigin,
+                            onOpenSearchDestination = vm::openSearchForDestination,
+                            onPickDestination = vm::pickForDestination,
+                            onClearDestination = vm::clearDestination,
+                            onMoveWaypointByPick = vm::moveWaypointByPick,
+                            onMoveWaypointUp = vm::moveWaypointUp,
+                            onMoveWaypointDown = vm::moveWaypointDown,
+                            onRemoveWaypoint = vm::removeWaypoint,
+                            onRetry = vm::retryRouteCalculation,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
+                            ShieldFab(
+                                optimal = reliability.criticalOk,
+                                loaded = reliability.loaded,
+                                onClick = { vm.selectTab(com.lokagps.app.ui.viewmodel.AppTab.SETTINGS) },
+                            )
+                            if (mode == MapMode.ROUTES &&
+                                draft.routingMode == RoutingMode.ROAD &&
+                                alternatives.isNotEmpty()
+                            ) {
+                                alternatives.forEachIndexed { index, alt ->
+                                    val selected = alt.id == draft.selectedAlternativeId
+                                    Surface(
+                                        onClick = { vm.selectAlternative(alt.id) },
+                                        modifier = Modifier.size(38.dp),
+                                        shape = CircleShape,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                        shadowElevation = 6.dp,
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "${index + 1}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            CircleFab(
+                                icon = if (mode == MapMode.NORMAL) Icons.Filled.MyLocation else Icons.AutoMirrored.Filled.AltRoute,
+                                contentDescription = if (mode == MapMode.NORMAL) "Mode Routes" else "Mode Normal",
+                                onClick = {
+                                    vm.selectMode(if (mode == MapMode.NORMAL) MapMode.ROUTES else MapMode.NORMAL)
+                                },
+                                container = MaterialTheme.colorScheme.surface,
+                                content = MaterialTheme.colorScheme.primary,
+                            )
+                            CircleFab(
+                                icon = Icons.Filled.Favorite,
+                                contentDescription = "My Favorites",
+                                onClick = { vm.selectTab(com.lokagps.app.ui.viewmodel.AppTab.FAVORITES) },
+                                container = MaterialTheme.colorScheme.surface,
+                                content = Brand.Coral,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -220,132 +333,114 @@ fun MapScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(top = 68.dp, end = 12.dp),
+                    .padding(top = 78.dp, end = 12.dp),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 shadowElevation = 8.dp,
             ) {
                 Box(
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(42.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Filled.MyLocation,
                         contentDescription = "Ikuti posisi terkini",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(23.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }
         }
 
-        // ---- Bottom panel ----------------------------------------------------------------
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 18.dp,
-            tonalElevation = 1.dp,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().heightIn(max = panelMaxHeight)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp),
-                    contentAlignment = Alignment.Center,
+        // ---- Bottom stack ---------------------------------------------------------------
+        if (pickState.active) {
+            PickConfirmationCard(
+                title = pickTitle(pickState.target),
+                subtitle = "Geser peta hingga crosshair berada di lokasi yang diinginkan.",
+                coords = pickState.center?.let { Fmt.coords(it.lat, it.lng) },
+                choosing = pickState.choosing,
+                onConfirm = vm::confirmPick,
+                onCancel = vm::cancelPick,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else if (hudVisible) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ActiveFloatingControls(
+                    status = mockState.status,
+                    onPause = vm::pauseSession,
+                    onResume = vm::resumeSession,
+                    onStop = vm::stopSession,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                BottomSheetShell(
+                    anchor = appSettings.sheetHeight,
+                    onAnchorChange = vm::setSheetHeight,
+                    headerLeft = { HudHeader(mockState) },
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 40.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    ActiveHudV2Content(
+                        state = mockState,
+                        connection = connection,
+                        onPause = vm::pauseSession,
+                        onResume = vm::resumeSession,
+                        onStop = vm::stopSession,
+                        onMoveNormal = vm::openSearchForNormalMove,
+                        onSpeedChange = vm::updateSpeedLive,
+                        onEnhanceRealismChange = vm::setEnhanceRealismLive,
+                        onHoldAtEndChange = vm::setHoldAtEndLive,
                     )
                 }
-
-                if (hudVisible) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 4.dp, bottom = 18.dp),
-                    ) {
-                        ActiveHudContent(
-                            state = mockState,
+            }
+        } else {
+            val canStartNormal = normalPoint != null && connection == MockConnectionStatus.CONNECTED
+            val canStartRoute = routeUi.routeReady && connection == MockConnectionStatus.CONNECTED
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PlayFab(
+                    onClick = {
+                        if (mode == MapMode.NORMAL) vm.startNormalMocking() else vm.startRouteMocking()
+                    },
+                    enabled = if (mode == MapMode.NORMAL) canStartNormal else canStartRoute,
+                    contentDescription = if (mode == MapMode.NORMAL) "Start Mocking" else "Start Route",
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                BottomSheetShell(
+                    anchor = appSettings.sheetHeight,
+                    onAnchorChange = vm::setSheetHeight,
+                    title = if (mode == MapMode.NORMAL) "Lokasi Normal" else "Pengaturan Perjalanan",
+                    fullScreenFraction = if (mode == MapMode.NORMAL) 0.30f else 0.62f,
+                    fullMaxHeight = if (mode == MapMode.NORMAL) 320.dp else 580.dp,
+                ) {
+                    when (mode) {
+                        MapMode.NORMAL -> NormalSheetContent(
+                            place = normalPoint,
                             connection = connection,
-                            onPause = vm::pauseSession,
-                            onResume = vm::resumeSession,
-                            onStop = vm::stopSession,
-                            onMoveNormal = vm::openSearchForNormalMove,
-                            onSpeedChange = vm::updateSpeedLive,
-                            onEnhanceRealismChange = vm::setEnhanceRealismLive,
-                            onHoldAtEndChange = vm::setHoldAtEndLive,
+                            canStart = canStartNormal,
+                            onSearch = vm::openSearchForNormal,
+                            onPick = { vm.startPick(PlaceTarget.NormalPoint) },
+                            onSave = vm::openSaveLocationDialog,
+                            onStart = vm::startNormalMocking,
+                        )
+                        MapMode.ROUTES -> TripSettingsSheetContent(
+                            state = routeUi,
+                            connection = connection,
+                            onTripMode = vm::setTripMode,
+                            onRoundCountText = vm::setRoundCountText,
+                            onSpeedChange = vm::setTargetSpeed,
+                            onEnhanceRealism = vm::setEnhanceRealism,
+                            onHoldAtEnd = vm::setHoldAtEnd,
+                            onSave = vm::openSaveRouteDialog,
+                            onStart = vm::startRouteMocking,
                         )
                     }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 2.dp),
-                    ) {
-                        ModeSwitch(mode = mode, onSelect = vm::selectMode)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 10.dp, bottom = 6.dp),
-                    ) {
-                        when (mode) {
-                            MapMode.NORMAL -> NormalBuilderContent(
-                                place = normalPoint,
-                                onSearch = vm::openSearchForNormal,
-                                onPick = { vm.startPick(PlaceTarget.NormalPoint) },
-                            )
-                            MapMode.ROUTES -> RouteBuilderContent(
-                                state = routeUi,
-                                onOpenSearchOrigin = vm::openSearchForOrigin,
-                                onPickOrigin = vm::pickForOrigin,
-                                onClearOrigin = vm::clearOrigin,
-                                onOpenSearchDestination = vm::openSearchForDestination,
-                                onPickDestination = vm::pickForDestination,
-                                onClearDestination = vm::clearDestination,
-                                onSwapStops = vm::swapStops,
-                                onMoveWaypointPick = vm::moveWaypointByPick,
-                                onRemoveWaypoint = vm::removeWaypoint,
-                                onMoveWaypointUp = vm::moveWaypointUp,
-                                onMoveWaypointDown = vm::moveWaypointDown,
-                                onAddWaypoint = vm::openAddWaypointChoice,
-                                onSelectProfile = vm::selectProfile,
-                                onSelectAlternative = vm::selectAlternative,
-                                onRetryRoute = vm::retryRouteCalculation,
-                                onTripMode = vm::setTripMode,
-                                onRoundCountText = vm::setRoundCountText,
-                                onSpeedChange = vm::setTargetSpeed,
-                                onEnhanceRealism = vm::setEnhanceRealism,
-                                onHoldAtEnd = vm::setHoldAtEnd,
-                            )
-                        }
-                    }
-                    BuilderFooter(
-                        mode = mode,
-                        connection = connection,
-                        normalPointName = normalPoint?.name,
-                        canSaveNormal = normalPoint != null,
-                        canSaveRoute = routeUi.canSave,
-                        canStartNormal = normalPoint != null && connection == MockConnectionStatus.CONNECTED,
-                        canStartRoute = routeUi.routeReady && connection == MockConnectionStatus.CONNECTED,
-                        onSaveNormal = vm::openSaveLocationDialog,
-                        onSaveRoute = vm::openSaveRouteDialog,
-                        onStartNormal = vm::startNormalMocking,
-                        onStartRoute = vm::startRouteMocking,
-                    )
                 }
             }
         }
@@ -353,206 +448,192 @@ fun MapScreen(
 }
 
 @Composable
-private fun ModeSwitch(
-    mode: MapMode,
-    onSelect: (MapMode) -> Unit,
-) {
-    val items = listOf(MapMode.NORMAL to "Normal", MapMode.ROUTES to "Routes")
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        items.forEachIndexed { index, (itemMode, label) ->
-            SegmentedButton(
-                selected = mode == itemMode,
-                onClick = { onSelect(itemMode) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = items.size),
-                icon = {
-                    Icon(
-                        imageVector = if (itemMode == MapMode.NORMAL) Icons.Filled.MyLocation else Icons.AutoMirrored.Filled.AltRoute,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = { Text(label) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun BuilderFooter(
-    mode: MapMode,
-    connection: MockConnectionStatus,
-    normalPointName: String?,
-    canSaveNormal: Boolean,
-    canSaveRoute: Boolean,
-    canStartNormal: Boolean,
-    canStartRoute: Boolean,
-    onSaveNormal: () -> Unit,
-    onSaveRoute: () -> Unit,
-    onStartNormal: () -> Unit,
-    onStartRoute: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when (mode) {
-                MapMode.NORMAL -> {
-                    OutlinedActionButton(
-                        text = "Simpan",
-                        icon = Icons.Filled.BookmarkBorder,
-                        onClick = onSaveNormal,
-                        enabled = canSaveNormal,
-                        compact = false,
-                    )
-                    StartButton(
-                        text = "Start Mocking",
-                        enabled = canStartNormal,
-                        onClick = onStartNormal,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                MapMode.ROUTES -> {
-                    OutlinedActionButton(
-                        text = "Simpan",
-                        icon = Icons.Filled.BookmarkBorder,
-                        onClick = onSaveRoute,
-                        enabled = canSaveRoute,
-                        compact = false,
-                    )
-                    StartButton(
-                        text = "Start Route",
-                        enabled = canStartRoute,
-                        onClick = onStartRoute,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-        if (connection != MockConnectionStatus.CONNECTED) {
-            Text(
-                text = "Menghubungkan layanan mock… tombol mulai aktif setelah terhubung.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Brand.AmberDark,
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
-            )
-        } else if (mode == MapMode.NORMAL && normalPointName != null) {
-            Text(
-                text = "Akan mengunci GPS di “${normalPointName.take(38)}”",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StartButton(
-    text: String,
-    enabled: Boolean,
+private fun ShieldFab(
+    optimal: Boolean,
+    loaded: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Button(
+    val accent = if (optimal) Brand.Green else Brand.Amber
+    CircleFab(
+        icon = if (optimal) Icons.Filled.Shield else Icons.Filled.GppMaybe,
+        contentDescription = "Pengaturan dan perlindungan",
         onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-    ) {
-        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-    }
+        container = MaterialTheme.colorScheme.surface,
+        content = accent,
+        size = 50.dp,
+    )
 }
 
 @Composable
-private fun AttributionChip() {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+private fun HudHeader(state: MockState) {
+    val session = state.session ?: return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = "© OpenStreetMap contributors",
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        StatusBadge(state.status)
+        PillBadge(
+            text = if (session.mode == SessionMode.NORMAL) {
+                "Mode Normal"
+            } else {
+                "Mode Rute • ${session.travelProfile.label}"
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
 @Composable
-private fun PickBanner(
-    target: PlaceTarget,
-    choosing: Boolean,
-    onCancel: () -> Unit,
+private fun ActiveTopOverlay(
+    state: MockState,
+    reliabilityOptimal: Boolean,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val subtitle = when (target) {
-        PlaceTarget.Origin -> "Untuk titik A (awal)"
-        PlaceTarget.Destination -> "Untuk titik B (tujuan)"
-        PlaceTarget.AddWaypoint -> "Untuk waypoint baru"
-        is PlaceTarget.MoveWaypoint -> "Untuk memindahkan waypoint"
-        PlaceTarget.NormalPoint -> "Untuk titik lokasi Normal"
-        PlaceTarget.MoveNormalActive -> "Untuk lokasi baru (Pindah Titik)"
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+    val session = state.session ?: return
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp)
+            .padding(top = 8.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Filled.MyLocation,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(22.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Ketuk peta untuk memilih lokasi",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    text = if (choosing) "Memilih lokasi…" else subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
-                )
-            }
-            if (choosing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp).padding(end = 0.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Spacer(Modifier.width(6.dp))
-            } else {
-                TextButton(
-                    onClick = onCancel,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            ShieldFab(optimal = reliabilityOptimal, loaded = true, onClick = onOpenSettings)
+            Surface(
+                onClick = onToggleExpanded,
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Text("Batal", fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = if (session.mode == SessionMode.NORMAL) Icons.Filled.LocationOn else Icons.AutoMirrored.Filled.AltRoute,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (session.mode == SessionMode.NORMAL) "Lokasi Normal" else "Rute Aktif",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "Tutup" else "Buka",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            ActiveSummaryCard(session)
+        }
     }
+}
+
+@Composable
+private fun ActiveSummaryCard(session: SessionConfig) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 8.dp,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+            if (session.mode == SessionMode.NORMAL) {
+                Text("Lokasi Normal", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text(
+                    text = session.normalLabel?.takeIf { it.isNotBlank() } ?: "Lokasi",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                session.normalPoint?.let {
+                    Text(
+                        text = Fmt.coords(it.lat, it.lng),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Text(
+                    text = "Rute Aktif • ${session.travelProfile.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                SummaryStop("A", Brand.Teal, session.originName ?: "Titik A")
+                session.waypoints.forEachIndexed { index, wp ->
+                    SummaryStop("W${index + 1}", Brand.AmberDark, wp.name)
+                }
+                SummaryStop("B", Brand.Coral, session.destinationName ?: "Titik B")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStop(badge: String, color: Color, name: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .height(20.dp)
+                .width(30.dp)
+                .clip(RoundedCornerShape(50))
+                .background(color.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(badge, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun pickTitle(target: PlaceTarget?): String = when (target) {
+    PlaceTarget.NormalPoint -> "Pilih Lokasi Normal"
+    PlaceTarget.Origin -> "Pilih Titik A"
+    PlaceTarget.Destination -> "Pilih Titik B"
+    PlaceTarget.AddWaypoint -> "Tambah Waypoint"
+    is PlaceTarget.MoveWaypoint -> "Pindah Waypoint"
+    PlaceTarget.MoveNormalActive -> "Pindah Titik Aktif"
+    null -> "Pilih Lokasi"
+}
+
+private fun pickCenterLabel(state: PickState): String = when (state.target) {
+    null -> "Pilih lokasi"
+    PlaceTarget.NormalPoint -> "Lokasi Normal"
+    PlaceTarget.Origin -> "Titik A"
+    PlaceTarget.Destination -> "Titik B"
+    PlaceTarget.AddWaypoint -> "Waypoint baru"
+    is PlaceTarget.MoveWaypoint -> "Pindah waypoint"
+    PlaceTarget.MoveNormalActive -> "Pindah titik aktif"
 }
 
 private fun buildMarkers(
@@ -561,7 +642,6 @@ private fun buildMarkers(
     mode: MapMode,
     normalPoint: com.lokagps.app.core.model.Place?,
     draft: RouteDraft,
-    pickState: PickState,
 ): List<MapMarker> = buildList {
     val session = mockState.session
     if (hudVisible && session != null) {
@@ -600,24 +680,10 @@ private fun buildMarkers(
         }
     } else {
         when (mode) {
-            MapMode.NORMAL -> {
-                normalPoint?.let {
-                    add(MapMarker(key = "normal", lat = it.lat, lng = it.lng, kind = MarkerKind.NORMAL_PIN, label = it.name))
-                }
-            }
+            MapMode.NORMAL -> Unit
             MapMode.ROUTES -> {
-                val draggable = !pickState.active
                 draft.origin?.let {
-                    add(
-                        MapMarker(
-                            key = "origin",
-                            lat = it.lat,
-                            lng = it.lng,
-                            kind = MarkerKind.ORIGIN,
-                            draggable = draggable,
-                            target = PlaceTarget.Origin,
-                        ),
-                    )
+                    add(MapMarker(key = "origin", lat = it.lat, lng = it.lng, kind = MarkerKind.ORIGIN))
                 }
                 draft.waypoints.forEachIndexed { index, wp ->
                     add(
@@ -627,22 +693,11 @@ private fun buildMarkers(
                             lng = wp.lng,
                             kind = MarkerKind.WAYPOINT,
                             label = "W${index + 1}",
-                            draggable = draggable,
-                            target = PlaceTarget.MoveWaypoint(wp.id),
                         ),
                     )
                 }
                 draft.destination?.let {
-                    add(
-                        MapMarker(
-                            key = "destination",
-                            lat = it.lat,
-                            lng = it.lng,
-                            kind = MarkerKind.DESTINATION,
-                            draggable = draggable,
-                            target = PlaceTarget.Destination,
-                        ),
-                    )
+                    add(MapMarker(key = "destination", lat = it.lat, lng = it.lng, kind = MarkerKind.DESTINATION))
                 }
             }
         }
