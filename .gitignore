@@ -10,5 +10,7 @@ captures/
 .cxx/
 *.apk
 *.aab
+*.idsig
+dist/
 *.keystore
 !debug.keystore
