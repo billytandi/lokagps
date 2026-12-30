@@ -81,7 +81,7 @@ private const val LAYER_ALTERNATIVES = "lokagps-alternatives-line"
 private const val LAYER_SELECTED_CASING = "lokagps-selected-casing"
 private const val LAYER_SELECTED = "lokagps-selected-line"
 
-enum class MarkerKind { ORIGIN, DESTINATION, WAYPOINT, NORMAL_PIN, ACTIVE }
+enum class MarkerKind { ORIGIN, DESTINATION, WAYPOINT, NORMAL_PIN, ACTIVE, MY_LOCATION }
 
 data class MapMarker(
     val key: String,
@@ -109,6 +109,7 @@ class MapHolder {
     var styleLoaded by mutableStateOf(false)
     var cameraTick by mutableIntStateOf(0)
     var lastFollowKey: String? = null
+    var lastRecenterTick: Int = -1
     var disposed: Boolean = false
 }
 
@@ -127,6 +128,7 @@ fun MapCanvas(
     followFix: GeoLatLng?,
     followKey: String?,
     followEnabled: Boolean,
+    followRecenterTick: Int = 0,
     focusCenter: GeoLatLng? = null,
     focusCenterKey: Int = 0,
     fitBottomPadding: Dp = 300.dp,
@@ -292,14 +294,26 @@ fun MapCanvas(
     }
 
     // Follow the active fix every tick while "follow" mode is on.
-    LaunchedEffect(followKey, followFix?.lat, followFix?.lng, followEnabled, holder.mapReady) {
+    LaunchedEffect(
+        followKey,
+        followFix?.lat,
+        followFix?.lng,
+        followEnabled,
+        followRecenterTick,
+        holder.mapReady,
+    ) {
         val map = holder.map ?: return@LaunchedEffect
         if (!holder.mapReady || !followEnabled || followFix == null) return@LaunchedEffect
         val target = MlLatLng(followFix.lat, followFix.lng)
-        if (followKey == null || followKey != holder.lastFollowKey) {
+        val keyChanged = followKey == null || followKey != holder.lastFollowKey
+        val recenterRequested = followRecenterTick != holder.lastRecenterTick
+        if (keyChanged || recenterRequested) {
             holder.lastFollowKey = followKey
+            holder.lastRecenterTick = followRecenterTick
+            val currentZoom = (map.cameraPosition.zoom ?: FOLLOW_ZOOM).toFloat()
+            val zoom = if (keyChanged) FOLLOW_ZOOM else currentZoom.coerceAtLeast(15f).toDouble()
             runCatching {
-                map.easeCamera(CameraUpdateFactory.newLatLngZoom(target, FOLLOW_ZOOM), 650)
+                map.easeCamera(CameraUpdateFactory.newLatLngZoom(target, zoom), 650)
             }
         } else {
             runCatching {
@@ -382,7 +396,7 @@ private fun MarkerVisual(marker: MapMarker) {
         MarkerKind.DESTINATION -> RoundLetterBadge(text = "B", color = Brand.Coral, size = 36.dp, fontSize = 15.sp)
         MarkerKind.WAYPOINT -> WaypointBadge(text = marker.label.ifBlank { "W" })
         MarkerKind.NORMAL_PIN -> NormalPin()
-        MarkerKind.ACTIVE -> ActivePositionMarker()
+        MarkerKind.ACTIVE, MarkerKind.MY_LOCATION -> ActivePositionMarker()
     }
 }
 

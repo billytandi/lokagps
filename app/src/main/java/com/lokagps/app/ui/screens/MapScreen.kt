@@ -1,5 +1,9 @@
 package com.lokagps.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,28 +29,35 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GppMaybe
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokagps.app.core.model.LatLng
 import com.lokagps.app.core.model.MockState
@@ -56,6 +67,7 @@ import com.lokagps.app.core.model.SessionConfig
 import com.lokagps.app.core.model.SessionMode
 import com.lokagps.app.core.model.SheetHeight
 import com.lokagps.app.core.util.PolylineCodec
+import com.lokagps.app.core.util.currentDeviceLocation
 import com.lokagps.app.ui.components.ActiveFloatingControls
 import com.lokagps.app.ui.components.ActiveHudV2Content
 import com.lokagps.app.ui.components.BottomSheetShell
@@ -80,6 +92,7 @@ import com.lokagps.app.ui.viewmodel.MapMode
 import com.lokagps.app.ui.viewmodel.PickState
 import com.lokagps.app.ui.viewmodel.PlaceTarget
 import com.lokagps.app.ui.viewmodel.isSessionHudVisible
+import kotlinx.coroutines.launch
 
 @Composable
 fun MapScreen(
@@ -104,12 +117,85 @@ fun MapScreen(
     var follow by remember(sessionId) { mutableStateOf(true) }
     var topExpanded by remember(sessionId) { mutableStateOf(false) }
 
+    // ---- GPS / current-location button ------------------------------------------------
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var deviceLocation by remember { mutableStateOf<LatLng?>(null) }
+    var gpsLoading by remember { mutableStateOf(false) }
+    var gpsFocusPoint by remember { mutableStateOf<LatLng?>(null) }
+    var gpsFocusTick by remember { mutableIntStateOf(0) }
+    var mockRecenterTick by remember { mutableIntStateOf(0) }
+
+    fun hasLocationPermissionForGps(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    fun fetchDeviceLocationNow() {
+        if (gpsLoading) return
+        gpsLoading = true
+        scope.launch {
+            val location = runCatching { currentDeviceLocation(context) }.getOrNull()
+            gpsLoading = false
+            if (location != null) {
+                deviceLocation = location
+                gpsFocusPoint = location
+                gpsFocusTick += 1
+            } else {
+                vm.emitSnackbar("Lokasi saat ini tidak tersedia. Pastikan GPS dan izin lokasi aktif.")
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        if (result.values.any { it }) {
+            fetchDeviceLocationNow()
+        } else {
+            vm.emitSnackbar("Izin lokasi diperlukan untuk mengecek lokasi saat ini")
+        }
+    }
+
+    val onGpsClick: () -> Unit = {
+        if (hudVisible) {
+            // While mocking, the GPS button jumps to and follows the simulated position.
+            follow = true
+            mockRecenterTick += 1
+        } else if (!hasLocationPermissionForGps()) {
+            runCatching {
+                locationPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ),
+                )
+            }
+        } else {
+            fetchDeviceLocationNow()
+        }
+    }
+
+    // A new map focus (place selection, mode switch, pick, or session start) overrides the
+    // one-shot real-GPS focus. Tapping the GPS button does not change these keys.
+    LaunchedEffect(pickState.active, hudVisible, mapFocusTick, mode) {
+        gpsFocusPoint = null
+    }
+
     val markers = buildMarkers(
         hudVisible = hudVisible,
         mockState = mockState,
         mode = mode,
         normalPoint = normalPoint,
         draft = routeUi.draft,
+        deviceLocation = deviceLocation,
     )
 
     val draft = routeUi.draft
@@ -164,12 +250,19 @@ fun MapScreen(
     val normalFocusCenter = if (!hudVisible && mode == MapMode.NORMAL && normalPoint != null) {
         LatLng(normalPoint!!.lat, normalPoint!!.lng)
     } else null
-    val focusCenter = if (pickState.active) pickState.center else normalFocusCenter
-    val focusCenterKey = if (pickState.active) {
-        pickState.requestId
-    } else if (normalFocusCenter != null) {
-        -mapFocusTick
-    } else 0
+    val gpsFocusActive = !hudVisible && !pickState.active && gpsFocusPoint != null
+    val focusCenter = when {
+        pickState.active -> pickState.center
+        gpsFocusActive -> gpsFocusPoint
+        normalFocusCenter != null -> normalFocusCenter
+        else -> null
+    }
+    val focusCenterKey = when {
+        pickState.active -> pickState.requestId
+        gpsFocusActive -> -10_000_000 - gpsFocusTick
+        normalFocusCenter != null -> -mapFocusTick
+        else -> 0
+    }
     val configuration = LocalConfiguration.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val routeFullSheet = minOf(configuration.screenHeightDp * 0.59f, 580f)
@@ -192,6 +285,7 @@ fun MapScreen(
             followFix = followFix,
             followKey = sessionId,
             followEnabled = hudVisible && follow,
+            followRecenterTick = mockRecenterTick,
             focusCenter = focusCenter,
             focusCenterKey = focusCenterKey,
             onCameraIdle = { lat, lng -> vm.onMapCameraIdle(lat, lng) },
@@ -208,7 +302,7 @@ fun MapScreen(
                     .align(Alignment.Center)
                     .padding(top = 96.dp),
             )
-        } else if (!hudVisible && mode == MapMode.NORMAL && normalPoint != null) {
+        } else if (!hudVisible && mode == MapMode.NORMAL && normalPoint != null && !gpsFocusActive) {
             CrosshairOverlay(modifier = Modifier.align(Alignment.Center))
             CenterMapLabel(
                 text = normalPoint?.name ?: "Lokasi",
@@ -225,8 +319,10 @@ fun MapScreen(
                     state = mockState,
                     reliabilityOptimal = reliability.criticalOk,
                     expanded = topExpanded,
+                    gpsLoading = gpsLoading,
                     onToggleExpanded = { topExpanded = !topExpanded },
                     onOpenSettings = { vm.selectTab(com.lokagps.app.ui.viewmodel.AppTab.SETTINGS) },
+                    onGpsClick = onGpsClick,
                     modifier = Modifier.align(Alignment.TopStart),
                 )
             } else {
@@ -272,11 +368,21 @@ fun MapScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.Start,
                         ) {
-                            ShieldFab(
-                                optimal = reliability.criticalOk,
-                                loaded = reliability.loaded,
-                                onClick = { vm.selectTab(com.lokagps.app.ui.viewmodel.AppTab.SETTINGS) },
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ShieldFab(
+                                    optimal = reliability.criticalOk,
+                                    loaded = reliability.loaded,
+                                    onClick = { vm.selectTab(com.lokagps.app.ui.viewmodel.AppTab.SETTINGS) },
+                                )
+                                GpsFab(
+                                    loading = gpsLoading,
+                                    mockActive = false,
+                                    onClick = onGpsClick,
+                                )
+                            }
                             if (mode == MapMode.ROUTES &&
                                 draft.routingMode == RoutingMode.ROAD &&
                                 alternatives.isNotEmpty()
@@ -324,32 +430,6 @@ fun MapScreen(
                             )
                         }
                     }
-                }
-            }
-        }
-
-        // ---- Recenter / resume follow button --------------------------------------------
-        if (hudVisible && followFix != null && !follow) {
-            Surface(
-                onClick = { follow = true },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 78.dp, end = 12.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                shadowElevation = 8.dp,
-            ) {
-                Box(
-                    modifier = Modifier.size(42.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.MyLocation,
-                        contentDescription = "Ikuti posisi terkini",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(21.dp),
-                    )
                 }
             }
         }
@@ -478,6 +558,36 @@ private fun ShieldFab(
 }
 
 @Composable
+private fun GpsFab(
+    loading: Boolean,
+    mockActive: Boolean,
+    onClick: () -> Unit,
+) {
+    if (loading) {
+        Surface(
+            modifier = Modifier.size(50.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.5.dp,
+                )
+            }
+        }
+    } else {
+        CircleFab(
+            icon = Icons.Filled.GpsFixed,
+            contentDescription = if (mockActive) "Ke lokasi mock" else "Cek lokasi saat ini",
+            onClick = onClick,
+            size = 50.dp,
+        )
+    }
+}
+
+@Composable
 private fun HudHeader(state: MockState) {
     val session = state.session ?: return
     Row(
@@ -502,8 +612,10 @@ private fun ActiveTopOverlay(
     state: MockState,
     reliabilityOptimal: Boolean,
     expanded: Boolean,
+    gpsLoading: Boolean,
     onToggleExpanded: () -> Unit,
     onOpenSettings: () -> Unit,
+    onGpsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val session = state.session ?: return
@@ -519,7 +631,13 @@ private fun ActiveTopOverlay(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            ShieldFab(optimal = reliabilityOptimal, loaded = true, onClick = onOpenSettings)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ShieldFab(optimal = reliabilityOptimal, loaded = true, onClick = onOpenSettings)
+                GpsFab(loading = gpsLoading, mockActive = true, onClick = onGpsClick)
+            }
             Surface(
                 onClick = onToggleExpanded,
                 shape = RoundedCornerShape(50),
@@ -655,6 +773,7 @@ private fun buildMarkers(
     mode: MapMode,
     normalPoint: com.lokagps.app.core.model.Place?,
     draft: RouteDraft,
+    deviceLocation: LatLng? = null,
 ): List<MapMarker> = buildList {
     val session = mockState.session
     if (hudVisible && session != null) {
@@ -714,5 +833,15 @@ private fun buildMarkers(
                 }
             }
         }
+    }
+    if (!hudVisible && deviceLocation != null) {
+        add(
+            MapMarker(
+                key = "device-location",
+                lat = deviceLocation.lat,
+                lng = deviceLocation.lng,
+                kind = MarkerKind.MY_LOCATION,
+            ),
+        )
     }
 }

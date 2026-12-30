@@ -8,6 +8,7 @@ Aplikasi Android native untuk **mock location** yang bisa berjalan terus (screen
   - **Kustom** — polyline garis lurus A → W1 → … → B dengan jarak Haversine dan estimasi durasi sesuai profil/kecepatan.
   - Mode **Jalan/Kendaraan**, `One Trip` / `Roundtrip` dengan jumlah `Times`, speed slider 0–150 km/jam, `Enhance Realism` dengan persentase realisme 1–50%, dan `Hold At End`.
 - **Pemilihan lokasi pakai crosshair** — geser peta hingga crosshair di lokasi yang diinginkan, lalu konfirmasi; alamat diambil dari Photon dengan fallback koordinat/nama.
+- **Tombol GPS** — tombol target di peta untuk mengecek lokasi perangkat saat ini; ketika sesi mock aktif, tombol ini memusatkan dan mengikuti posisi lokasi mock.
 - **My Favorites** — simpan titik (`Location`) dan rute (`Route`) secara lokal; rute menyimpan mode perutean, persentase realisme, dan pengaturan perjalanan.
 - **Pengaturan** — layar penuh berisi status Perlindungan, persentase realisme (live ke sesi berjalan), default perjalanan untuk rute baru, auto-resume setelah reboot, dan reset ke default.
 - **Bottom sheet draggable** — panel pengaturan/ HUD dapat digeser dan di-snap ke posisi penuh, setengah, atau tertutup; tinggi terakhir tersimpan.
